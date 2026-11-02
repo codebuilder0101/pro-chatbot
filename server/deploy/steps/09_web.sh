@@ -123,6 +123,25 @@ umask 022
 echo "/etc/nginx/snippets/iara-web-key.conf ($(stat -c '%a' /etc/nginx/snippets/iara-web-key.conf))"
 
 echo
+echo "=== cabecalhos de seguranca (snippet separado) ==="
+# Em arquivo proprio por um detalhe do nginx que ja' custou caro aqui:
+# `add_header` NAO e' herdado por uma location que tem add_header proprio. O
+# vhost declarava os tres no server e punha um Cache-Control em
+# `location = /index.html`; resultado, a pagina HTML, que e' justamente a que
+# pede microfone, ia para o navegador sem X-Frame-Options nenhum. Medido em
+# 02/11/2026 com curl -I: nenhum dos tres chegava. Com o include repetido em
+# cada location que sobrescreve, a origem continua sendo uma so'.
+cat > /etc/nginx/snippets/iara-web-seguranca.conf <<'SEG'
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header X-Content-Type-Options "nosniff" always;
+# Sem enquadrar o site em iframe de terceiro: camera e microfone de uma
+# pagina enquadrada sao um prato cheio para clickjacking.
+add_header X-Frame-Options "SAMEORIGIN" always;
+SEG
+chmod 644 /etc/nginx/snippets/iara-web-seguranca.conf
+echo "escrito"
+
+echo
 echo "=== vhost nginx ==="
 cat > "/etc/nginx/sites-available/$DOMAIN" <<NGINX
 server {
@@ -134,12 +153,11 @@ server {
     index index.html;
 
     # getUserMedia e WebRTC so funcionam em contexto seguro. O certbot poe o
-    # redirect 80->443 logo abaixo; este cabecalho e para quem chegar depois.
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    # Sem enquadrar o site em iframe de terceiro: a camera e o microfone de
-    # uma pagina enquadrada sao um prato cheio para clickjacking.
-    add_header X-Frame-Options "SAMEORIGIN" always;
+    # redirect 80->443 logo abaixo.
+    #
+    # O include se repete em toda location que tenha add_header proprio,
+    # porque nginx troca a lista inteira em vez de somar.
+    include snippets/iara-web-seguranca.conf;
 
     # A unica rota de API publicada, e so' no metodo que ela aceita.
     location = /api/session {
@@ -168,6 +186,7 @@ server {
     location /assets/ {
         expires 1y;
         add_header Cache-Control "public, immutable";
+        include snippets/iara-web-seguranca.conf;
         try_files \$uri =404;
     }
 
@@ -175,6 +194,7 @@ server {
     # depois de cada deploy.
     location = /index.html {
         add_header Cache-Control "no-cache";
+        include snippets/iara-web-seguranca.conf;
     }
 
     location / {
@@ -216,6 +236,19 @@ echo "=== prova ==="
 sleep 2
 echo "-- a pagina responde?"
 curl -s "${RESOLVE[@]}" -o /dev/null -w 'index: %{http_code}\n' --max-time 15 "$BASE/" || true
+echo "-- os cabecalhos de seguranca chegam na pagina?"
+# Conferido na pagina HTML, e nao na raiz do dominio, porque e' ela que pede
+# microfone e era exatamente ela que perdia os cabecalhos.
+FALTAM=""
+CAB=$(curl -s "${RESOLVE[@]}" -I --max-time 15 "$BASE/index.html" || true)
+for h in X-Frame-Options X-Content-Type-Options Referrer-Policy; do
+    echo "$CAB" | grep -qi "^$h:" || FALTAM="$FALTAM $h"
+done
+if [ -n "$FALTAM" ]; then
+    echo "FALTANDO:$FALTAM"
+else
+    echo "os tres presentes"
+fi
 echo "-- o bundle do index existe?"
 BUNDLE=$(grep -o '/assets/[A-Za-z0-9._-]*\.js' "$RAIZ/index.html" | head -1)
 curl -s "${RESOLVE[@]}" -o /dev/null -w "bundle $BUNDLE: %{http_code}\n" --max-time 15 "$BASE$BUNDLE" || true
