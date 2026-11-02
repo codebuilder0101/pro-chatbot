@@ -11,6 +11,7 @@ Rodar:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -26,6 +27,7 @@ from agent.config import settings
 
 from .codes import CodigoInvalido, RegistroDeCodigos
 from .db import Banco
+from .limites import FreioDeSessoes, LimiteExcedido
 from .users import ErroDeCadastro, Usuario, Usuarios
 
 logging.basicConfig(level=logging.INFO)
@@ -373,6 +375,148 @@ async def create_token(
     logger.info(
         "token emitido room=%s identity=%s ttl=%smin codigo=%s empresa=%r",
         room, identity, ttl_minutes, autorizacao.codigo, autorizacao.empresa,
+    )
+
+    return TokenResponse(
+        livekit_url=settings.livekit_url,
+        token=token,
+        room=room,
+        expires_in_s=ttl_minutes * 60,
+    )
+
+
+# ============================================================
+# Entrada pela web: telefone, sem conta
+# ============================================================
+#
+# Endpoint separado do /token de proposito, e a diferenca importa.
+#
+# O /token, com banco ligado, exige sessao de conta e ignora o codigo do
+# corpo, para que ninguem contorne a conta mandando um codigo solto. Na web
+# nao existe conta: o cliente pediu entrada so' por telefone, sem SMS. Se
+# fosse um `if` dentro do /token, a porta sem conta ficaria aberta tambem
+# para o app, e qualquer um com a chave do APK pularia o login.
+#
+# A chave deste endpoint e' posta pelo nginx, nunca pelo navegador: um SPA
+# nao tem onde guardar segredo. Quem chega aqui, portanto, e' qualquer
+# visitante do site. As trancas sao o codigo de acesso, que reserva minuto
+# antes de abrir sessao, e o freio em limites.py.
+
+
+class WebSessionRequest(BaseModel):
+    # Sem min_length de proposito: a validacao de tamanho e' feita abaixo,
+    # depois de normalizar. Pelo pydantic a recusa viria com a mensagem
+    # generica dele, e quem errou o telefone merece ouvir que falta o DDD.
+    telefone: str = Field(default="", max_length=32)
+    nome: str = Field(default="", max_length=120)
+    access_code: str = Field(default="", max_length=64)
+    avatar_engine: str = Field(default="", max_length=20)
+
+
+#: Minimo de digitos de um telefone brasileiro utilizavel: 10 com DDD e fixo
+#: de 8 digitos. Abaixo disso nao da' para procurar ninguem no banco do
+#: cliente, e abrir uma sessao paga para um numero que nunca vai casar e'
+#: dinheiro jogado fora. Recusar aqui e' mais barato e mais claro.
+_MIN_DIGITOS_TELEFONE = 10
+
+#: Freio em memoria. Ver limites.py para o que ele cobre e o que nao cobre.
+freio = FreioDeSessoes()
+
+
+def _identidade_web(telefone: str) -> str:
+    """Identidade da pessoa na sala, derivada do telefone.
+
+    Hash, e nao o numero: a identidade aparece nos registros do LiveKit,
+    que e' servico de terceiro, e telefone e' dado pessoal. O hash e'
+    estavel, entao ainda da' para seguir a mesma pessoa entre sessoes
+    quando preciso investigar algo.
+    """
+    digest = hashlib.sha256(telefone.encode("utf-8")).hexdigest()[:12]
+    return f"web-{digest}"
+
+
+@app.post(
+    "/web/session",
+    response_model=TokenResponse,
+    dependencies=[Depends(require_shared_secret)],
+)
+async def web_session(
+    req: WebSessionRequest,
+    x_forwarded_for: str = Header(default=""),
+) -> TokenResponse:
+    settings.require("livekit_url", "livekit_api_key", "livekit_api_secret")
+
+    telefone = _so_digitos(req.telefone)
+    if len(telefone) < _MIN_DIGITOS_TELEFONE:
+        raise HTTPException(
+            # Literal: o nome da constante mudou entre versoes do starlette e
+            # a antiga passou a avisar de depreciacao em todo pedido recusado.
+            status_code=422,
+            detail="Digite o telefone com DDD.",
+        )
+
+    # O primeiro da lista e' o cliente; o resto e' cadeia de proxy.
+    ip = (x_forwarded_for.split(",")[0] or "").strip()[:45]
+
+    try:
+        freio.registrar(telefone, ip)
+    except LimiteExcedido as exc:
+        logger.warning("freio recusou telefone=...%s ip=%s", telefone[-4:], ip)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=exc.mensagem,
+            headers={"Retry-After": str(exc.espera_s)},
+        ) from exc
+
+    room = f"session-{uuid.uuid4()}"
+
+    grants = api.VideoGrants(
+        room_join=True,
+        room=room,
+        can_publish=True,
+        can_publish_data=True,
+        can_subscribe=True,
+        # Mesmo motivo do app: sem isto o navegador nao consegue avisar que
+        # ja' esta recebendo o avatar, e o comeco da saudacao se perde.
+        can_update_own_metadata=True,
+        room_admin=False,
+        room_create=False,
+    )
+
+    # Reserva antes de emitir, igual ao /token: codigo que nao serve nao
+    # chega a abrir sala nem a despachar agente.
+    autorizacao = await _autorizar(req.access_code, room)
+
+    identity = _identidade_web(telefone)
+    ttl_minutes = settings.token_ttl_minutes
+
+    token = (
+        api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
+        .with_identity(identity)
+        .with_name(req.nome or "Visitante")
+        .with_ttl(timedelta(minutes=ttl_minutes))
+        .with_grants(grants)
+        .to_jwt()
+    )
+
+    try:
+        await dispatch_agent(
+            room,
+            req.avatar_engine,
+            {
+                "telefone": telefone,
+                "nome": req.nome,
+                "codigo_acesso": autorizacao.codigo,
+                "empresa": autorizacao.empresa,
+            },
+        )
+    except Exception:
+        await codigos.encerrar(room, 0)
+        raise
+
+    logger.info(
+        "sessao web room=%s telefone=...%s codigo=%s empresa=%r",
+        room, telefone[-4:], autorizacao.codigo, autorizacao.empresa,
     )
 
     return TokenResponse(

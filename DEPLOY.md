@@ -310,3 +310,45 @@ acumulado. **Faça backup dele.**
 A primeira tela passou a pedir o código. Digita uma vez e fica guardado. Se o
 servidor recusar, o app apaga o código e volta para a digitação, em vez de
 insistir com um código morto.
+
+## Versão web (desde 02/11/2026)
+
+O mesmo backend atende o navegador. O que foi acrescentado:
+
+- `POST /web/session` no token server: abre sessão por telefone, sem conta.
+  Endpoint separado do `/token` de propósito, porque o `/token` exige sessão
+  de conta e misturar os dois abriria uma porta sem login para o app também.
+- `token_server/limites.py`: freio em memória por telefone e por IP, contra
+  clique duplo e contra laço de requisições. A tranca de custo continua sendo
+  o código de acesso.
+- `deploy/steps/09_web.sh`: vhost nginx que serve os arquivos estáticos e
+  proxia **apenas** `/api/session`, injetando o `x-api-key`. O navegador nunca
+  vê a chave.
+- `deploy/web.py`: build local, upload, nginx, numa linha.
+
+```bash
+cd server
+export VPS_HOST=161.97.77.100 VPS_PASSWORD=...
+python deploy/web.py
+```
+
+Pré-requisito: registro `A` apontando para o VPS. O DNS de `iara.ia.br` está
+no Cloudflare; crie o registro com **proxy desligado** (nuvem cinza), senão o
+desafio HTTP-01 do certbot falha. Sem DNS, o passo sobe o site em HTTP e
+avisa; o certificado sai depois com
+
+```bash
+certbot --nginx -d app.iara.ia.br --redirect
+```
+
+Prova de ponta a ponta, rodando no VPS:
+
+```bash
+cd /var/www/pro-chatbot
+E2E_ACCESS_CODE=TESTE234 ./.venv/bin/python tests/e2e_web.py
+```
+
+Ela chama `/api/session` como o navegador chama, sem chave nenhuma: se o
+nginx não estiver injetando o header, a primeira linha é 401.
+
+O código-fonte do cliente está em `web/`, com o seu próprio README.
