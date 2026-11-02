@@ -20,6 +20,9 @@
 #
 #     bash 09_web.sh                    # usa WEB_DOMAIN do .env, ou app.iara.ia.br
 #     bash 09_web.sh app.iara.ia.br
+#
+# WEB_DOMAIN_ALIASES no .env acrescenta outros nomes para o mesmo site, por
+# espaco ou virgula. O certificado sai so' para os que apontam para ca'.
 set -euo pipefail
 
 APP=/var/www/pro-chatbot
@@ -29,13 +32,39 @@ PACOTE=/root/iara-web.tar.gz
 DOMAIN="${1:-$(grep -E '^WEB_DOMAIN=' "$APP/.env" 2>/dev/null | cut -d= -f2 | tr -d ' \r' || true)}"
 DOMAIN="${DOMAIN:-app.iara.ia.br}"
 
+# Nomes extras que levam ao mesmo site, de WEB_DOMAIN_ALIASES.
+#
+# Existem porque quem vende o dominio nem sempre e' quem manda nele: o
+# iara.ia.br esta' delegado ao Cloudflare, e um registro criado no painel do
+# registro.br nao tem efeito nenhum. A lista deixa o site atender o nome que
+# ja' resolve hoje e o nome pretendido no dia em que ele existir, com um
+# vhost so' e sem segundo certificado.
+ALIASES="${WEB_DOMAIN_ALIASES:-$(grep -E '^WEB_DOMAIN_ALIASES=' "$APP/.env" 2>/dev/null | cut -d= -f2- | tr -d '\r' || true)}"
+NOMES=$(printf '%s %s' "$DOMAIN" "${ALIASES//,/ }" \
+    | tr ' ' '\n' | sed '/^$/d' | awk '!visto[$0]++' | tr '\n' ' ' | sed 's/ $//')
+
 CHAVE=$(grep -E '^TOKEN_SERVER_SHARED_SECRET=' "$APP/.env" | cut -d= -f2- | tr -d ' \r')
 [ -n "$CHAVE" ] || { echo "TOKEN_SERVER_SHARED_SECRET ausente em $APP/.env"; exit 1; }
 
-echo "=== dominio: $DOMAIN ==="
+echo "=== dominios: $NOMES ==="
 MEU_IP=$(curl -s --max-time 10 https://api.ipify.org || true)
-DNS_IP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)
-echo "ip deste VPS: ${MEU_IP:-?}   registro A: ${DNS_IP:-nenhum}"
+echo "ip deste VPS: ${MEU_IP:-?}"
+
+# Um -d por nome que aponta para ca' de verdade. A filtragem e' antes, e nao
+# depois, porque um unico nome que nao resolve derruba o pedido INTEIRO do
+# certbot e leva os nomes bons junto.
+CERT_D=()
+PRINCIPAL=""
+for n in $NOMES; do
+    ip=$(getent ahostsv4 "$n" | awk 'NR==1{print $1}' || true)
+    if [ -n "$MEU_IP" ] && [ "$ip" = "$MEU_IP" ]; then
+        echo "  $n -> $ip   aponta para ca'"
+        CERT_D+=(-d "$n")
+        [ -n "$PRINCIPAL" ] || PRINCIPAL="$n"
+    else
+        echo "  $n -> ${ip:-nenhum registro A}   fora, fica sem certificado"
+    fi
+done
 
 # O certbot so' e' chamado quando o DNS ja' aponta para ca'. Sem isso o
 # desafio HTTP-01 falha, e uma sequencia de falhas queima a cota do Let's
@@ -43,10 +72,10 @@ echo "ip deste VPS: ${MEU_IP:-?}   registro A: ${DNS_IP:-nenhum}"
 # passo roda, da' para provar o caminho inteiro por HTTP em 127.0.0.1, e o
 # certificado sai depois com uma linha so'.
 TLS=1
-if [ -n "$MEU_IP" ] && [ "$MEU_IP" != "$DNS_IP" ]; then
-    echo "AVISO: o DNS nao aponta para este VPS. O site sobe em HTTP e o"
-    echo "       certificado fica para depois. Crie o registro A e rode:"
-    echo "         certbot --nginx -d $DOMAIN --redirect"
+if [ ${#CERT_D[@]} -eq 0 ]; then
+    echo "AVISO: nenhum dos nomes aponta para este VPS. O site sobe em HTTP e o"
+    echo "       certificado fica para depois. Crie o registro A e rode este"
+    echo "       passo de novo; ele percebe sozinho."
     TLS=0
 fi
 [ "${SEM_TLS:-0}" = "1" ] && TLS=0
@@ -99,7 +128,7 @@ cat > "/etc/nginx/sites-available/$DOMAIN" <<NGINX
 server {
     listen 80;
     listen [::]:80;
-    server_name $DOMAIN;
+    server_name $NOMES;
 
     root $RAIZ;
     index index.html;
@@ -156,15 +185,22 @@ NGINX
 ln -sf "/etc/nginx/sites-available/$DOMAIN" "/etc/nginx/sites-enabled/$DOMAIN"
 nginx -t
 systemctl reload nginx
-echo "vhost ativo em http://$DOMAIN"
+echo "vhost ativo para: $NOMES"
 
 if [ "$TLS" = "1" ]; then
     echo
     echo "=== certificado (Let's Encrypt) ==="
-    certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --redirect \
+    # --cert-name fixo no nome pretendido, mesmo quando ele ainda nao esta' no
+    # certificado: e' o rotulo da linhagem. Assim, no dia em que o registro A
+    # aparecer, --expand acrescenta o nome ao MESMO certificado em vez de abrir
+    # uma segunda linhagem e deixar duas renovacoes correndo soltas.
+    certbot --nginx "${CERT_D[@]}" --cert-name "$DOMAIN" --expand \
+        --non-interactive --agree-tos --redirect \
         --register-unsafely-without-email
     systemctl reload nginx
-    BASE="https://$DOMAIN"
+    # A prova vai no nome que esta' no certificado, nao no pretendido: pedir
+    # https num nome de fora daria erro de certificado e nao de configuracao.
+    BASE="https://$PRINCIPAL"
     RESOLVE=()
 else
     echo

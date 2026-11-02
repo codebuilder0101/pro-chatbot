@@ -87,10 +87,19 @@ O build é local porque instalar Node no VPS que roda o agente de voz é pedir
 para a produção competir por CPU com um bundler. O que viaja são quatro
 arquivos estáticos.
 
-Pré-requisito: registro `A` do domínio apontando para o VPS. No Cloudflare,
-com **proxy desligado** (nuvem cinza), senão o desafio HTTP-01 do certbot
-falha. Enquanto o DNS não existir, o passo sobe o site em HTTP e deixa o
-certificado para depois.
+No ar em **https://www.iara.ia.br**.
+
+Pré-requisito: registro `A` do domínio apontando para o VPS. O DNS de
+`iara.ia.br` está no Cloudflare, não no registro.br onde o domínio foi
+comprado, e com **proxy desligado** (nuvem cinza), senão o desafio HTTP-01 do
+certbot falha. Enquanto nenhum nome resolver, o passo sobe o site em HTTP e
+deixa o certificado para depois.
+
+O vhost atende mais de um nome, por `WEB_DOMAIN` e `WEB_DOMAIN_ALIASES` no
+`.env` do VPS, e o certificado sai só para os nomes que de fato apontam para
+lá. Isso existe porque o nome pretendido, `app.iara.ia.br`, ainda não foi
+criado, e um único nome que não resolve derrubaria o pedido inteiro do
+certbot.
 
 ## Variáveis
 

@@ -332,20 +332,41 @@ export VPS_HOST=161.97.77.100 VPS_PASSWORD=...
 python deploy/web.py
 ```
 
-Pré-requisito: registro `A` apontando para o VPS. O DNS de `iara.ia.br` está
-no Cloudflare; crie o registro com **proxy desligado** (nuvem cinza), senão o
-desafio HTTP-01 do certbot falha. Sem DNS, o passo sobe o site em HTTP e
-avisa; o certificado sai depois com
+### Endereço e DNS
+
+No ar em **https://www.iara.ia.br**, com certificado Let's Encrypt emitido em
+02/11/2026 e renovação automática pelo certbot.
+
+Atenção a uma armadilha que já custou tempo: o domínio foi comprado no
+registro.br, mas quem **manda** nele é o Cloudflare, porque os nameservers
+estão delegados para `evelyn/tony.ns.cloudflare.com`. Registro criado no painel
+do registro.br não tem efeito nenhum. Confira sempre na fonte:
 
 ```bash
-certbot --nginx -d app.iara.ia.br --redirect
+nslookup -type=A app.iara.ia.br tony.ns.cloudflare.com
 ```
+
+O nome pretendido é `app.iara.ia.br`, que **ainda não existe**. O que existe é
+`www.iara.ia.br` → 161.97.77.100, com proxy desligado, e é por ele que o site
+responde hoje. O vhost atende os dois nomes: `WEB_DOMAIN=app.iara.ia.br` e
+`WEB_DOMAIN_ALIASES=www.iara.ia.br` no `.env` do VPS. Quando o registro A de
+`app` aparecer, basta rodar o passo de novo; ele compara cada nome com o IP
+deste VPS, pede o certificado só para os que apontam para cá e acrescenta o
+nome novo ao mesmo certificado, pelo `--cert-name app.iara.ia.br --expand`.
+
+O proxy do Cloudflare precisa ficar **desligado** (nuvem cinza) nos nomes que
+apontam para cá: com ele ligado, o desafio HTTP-01 do certbot falha.
+
+Sem nenhum nome resolvendo, o passo sobe o site em HTTP, prova o caminho por
+`127.0.0.1` com `curl --resolve` e avisa, em vez de queimar a cota do Let's
+Encrypt com tentativas que já se sabe que vão falhar.
 
 Prova de ponta a ponta, rodando no VPS:
 
 ```bash
 cd /var/www/pro-chatbot
-E2E_ACCESS_CODE=TESTE234 ./.venv/bin/python tests/e2e_web.py
+E2E_WEB_BASE=https://www.iara.ia.br WEB_DOMAIN=www.iara.ia.br \
+    E2E_ACCESS_CODE=TESTE234 ./.venv/bin/python tests/e2e_web.py
 ```
 
 Ela chama `/api/session` como o navegador chama, sem chave nenhuma: se o
