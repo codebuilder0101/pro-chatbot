@@ -44,6 +44,23 @@ server = AgentServer(
 )
 
 
+# Teto para uma fala continua da IARA. Medido nas sessoes reais: a maior
+# resposta do n8n tinha 2781 caracteres, cerca de 3 minutos de fala. Acima
+# disto "ela esta falando" nao descreve mais uma fala, descreve um estado
+# preso, e o cronometro de silencio precisa voltar a correr.
+FALA_CONTINUA_MAXIMA_S = 240
+
+# Carencia antes de encerrar quando o ultimo humano sai da sala. Maior que a
+# reconexao do cliente, que no navegador tenta em 1 s, 3 s e 7 s criando uma
+# Room nova a cada tentativa, e curta o suficiente para o acerto de minutos
+# ficar perto da conversa de verdade.
+CARENCIA_SEM_HUMANO_S = 45
+
+# O avatar tambem entra na sala como participante, com kind AGENT. Sem o
+# filtro, a sala nunca parece vazia.
+_KIND_AGENTE = 4
+
+
 class SessionLimits:
     """Encerra a sessao por tempo total ou por silencio.
 
@@ -51,14 +68,23 @@ class SessionLimits:
     correndo com o avatar calado. Uma sessao esquecida aberta e prejuizo puro.
     """
 
-    def __init__(self, ctx: JobContext, max_minutes: int, silence_timeout_s: int):
+    def __init__(
+        self,
+        ctx: JobContext,
+        max_minutes: int,
+        silence_timeout_s: int,
+        fala_maxima_s: int = FALA_CONTINUA_MAXIMA_S,
+    ):
         self._ctx = ctx
         self._max_seconds = max_minutes * 60
         self._silence_timeout = silence_timeout_s
+        self._fala_maxima = fala_maxima_s
         self._last_activity = time.monotonic()
         self._started = time.monotonic()
         self._task: asyncio.Task | None = None
         self._agente_falando = False
+        self._fala_desde: float | None = None
+        self._avisou_fala_presa = False
         self.reason: str | None = None
 
     def touch(self) -> None:
@@ -72,8 +98,30 @@ class SessionLimits:
         nenhuma. Enquanto ela fala, o silencio do usuario e' so' educacao, e
         contar isso derrubava a sessao no meio da frase.
         """
+        agora = time.monotonic()
+        # A janela so' comeca na transicao para falando. Um "speaking" repetido
+        # nao pode empurrar o teto para frente, senao o teto nao existe.
+        if falando and not self._agente_falando:
+            self._fala_desde = agora
+            self._avisou_fala_presa = False
+        elif not falando:
+            self._fala_desde = None
         self._agente_falando = falando
-        self._last_activity = time.monotonic()
+        self._last_activity = agora
+
+    def _fala_presa(self, agora: float) -> bool:
+        """Ela "esta falando" ha mais tempo do que qualquer fala real leva?"""
+        if self._fala_desde is None or self._fala_maxima <= 0:
+            return False
+        if agora - self._fala_desde < self._fala_maxima:
+            return False
+        if not self._avisou_fala_presa:
+            self._avisou_fala_presa = True
+            logger.warning(
+                "estado falando preso ha %.0fs; o cronometro de silencio volta a correr",
+                agora - self._fala_desde,
+            )
+        return True
 
     def minutos_decorridos(self) -> float:
         """Quanto a sessao durou, em minutos. Serve para acertar a reserva."""
@@ -101,7 +149,15 @@ class SessionLimits:
                 # Enquanto a IARA fala, o usuario esta ouvindo, nao calado.
                 # Contar esse tempo como silencio derrubava a sessao no meio de
                 # uma resposta longa.
-                if self._agente_falando:
+                #
+                # Mas a suspensao e' por tempo limitado, e isto corrige um
+                # defeito achado em 02/11/2026: quando o cliente fecha a aba, a
+                # conexao do avatar morre e o evento de "parou de falar" nunca
+                # chega. O estado ficava preso em falando, o cronometro de
+                # silencio era zerado a cada segundo para sempre, e a sessao so'
+                # terminava no teto de 20 minutos. O acerto debitava 20 minutos
+                # do codigo da empresa por uma conversa de 2.
+                if self._agente_falando and not self._fala_presa(now):
                     self._last_activity = now
                     continue
 
@@ -121,6 +177,99 @@ class SessionLimits:
         if self._task is not None:
             self._task.cancel()
             self._task = None
+
+
+def humanos_na_sala(room: object) -> int:
+    """Conta os participantes de carne e osso.
+
+    O avatar entra na sala como participante, com kind AGENT, e o agente em si
+    e' o participante local, fora de remote_participants. Sem o filtro a sala
+    nunca parece vazia.
+
+    Erro de leitura devolve 1 de proposito: na duvida, considerar que ha gente
+    na sala. Encerrar por engano custa uma conversa; nao encerrar custa alguns
+    minutos.
+    """
+    # Atributo ausente e dicionario vazio nao sao a mesma coisa: o primeiro
+    # quer dizer que o SDK mudou de forma e nao sabemos ler a sala, o segundo
+    # quer dizer que a sala esta' vazia de verdade. So' o segundo encerra.
+    participantes = getattr(room, "remote_participants", None)
+    if participantes is None:
+        return 1
+    try:
+        participantes = list(participantes.values())
+    except Exception:  # pragma: no cover - defensivo
+        return 1
+
+    total = 0
+    for p in participantes:
+        try:
+            if int(getattr(p, "kind", 0) or 0) == _KIND_AGENTE:
+                continue
+        except (TypeError, ValueError):  # pragma: no cover - kind exotico
+            pass
+        total += 1
+    return total
+
+
+class VigiaDePresenca:
+    """Encerra a sessao quando o ultimo humano sai e nao volta.
+
+    Fechar a aba, ou matar o app, nao avisa ninguem no servidor. Antes disto a
+    sessao abandonada so' terminava no teto de 20 minutos, e o acerto debitava
+    os 20 do codigo da empresa.
+
+    A carencia existe porque sair e cair da rede sao a mesma coisa vistas de
+    ca'. O cliente web reconecta criando uma Room nova, o que chega aqui como
+    um participante novo; enquanto a carencia nao vence, ele e' bem-vindo de
+    volta e nada e' encerrado.
+    """
+
+    def __init__(
+        self,
+        room: object,
+        limits: SessionLimits,
+        carencia_s: int = CARENCIA_SEM_HUMANO_S,
+    ) -> None:
+        self._room = room
+        self._limits = limits
+        self._carencia = carencia_s
+        self._tarefa: asyncio.Task | None = None
+
+    def start(self) -> None:
+        safe_on(self._room, "participant_disconnected", lambda _p: self.reavaliar())
+        safe_on(self._room, "participant_connected", lambda _p: self.reavaliar())
+
+    def reavaliar(self) -> None:
+        if humanos_na_sala(self._room) > 0:
+            self._cancelar()
+            return
+        if self._tarefa is None or self._tarefa.done():
+            self._tarefa = asyncio.create_task(self._esperar_e_encerrar())
+
+    def _cancelar(self) -> None:
+        if self._tarefa is not None and not self._tarefa.done():
+            self._tarefa.cancel()
+            logger.info("alguem voltou para a sala; encerramento cancelado")
+        self._tarefa = None
+
+    async def _esperar_e_encerrar(self) -> None:
+        logger.info(
+            "sala sem humanos; encerrando em %ss se ninguem voltar", self._carencia
+        )
+        try:
+            await asyncio.sleep(self._carencia)
+        except asyncio.CancelledError:
+            return
+        # Confere de novo: a carencia inteira passou, mas o estado da sala e'
+        # que decide, nao o cronometro.
+        if humanos_na_sala(self._room) > 0:
+            return
+        logger.info("sala vazia depois da carencia; encerrando a sessao")
+        self._limits.finish_now("usuario_saiu")
+
+    async def aclose(self) -> None:
+        self._cancelar()
 
 
 async def relatar_fim_de_sessao(room_name: str, minutos: float) -> None:
@@ -263,6 +412,10 @@ async def iara_session(ctx: JobContext) -> None:
         probe = AvatarVideoProbe(ctx.room, recorder)
         probe.start()
 
+    # Quem fecha a aba nao avisa; e' a sala que conta.
+    presenca = VigiaDePresenca(ctx.room, limits)
+    presenca.start()
+
     async def teardown() -> None:
         recorder.flush()
         logger.info(
@@ -273,6 +426,7 @@ async def iara_session(ctx: JobContext) -> None:
             ),
         )
         await limits.aclose()
+        await presenca.aclose()
         if probe is not None:
             await probe.aclose()
         await brain.aclose()
