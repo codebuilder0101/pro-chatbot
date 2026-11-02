@@ -160,6 +160,25 @@ async def relatar_fim_de_sessao(room_name: str, minutos: float) -> None:
         logger.exception("falha ao informar o fim da sessao %s", room_name)
 
 
+def _dados_da_sessao(ctx: JobContext) -> dict:
+    """Le o que o token server anexou ao job: telefone, nome, empresa.
+
+    E' o unico canal entre o token server e o agente. O agente nunca fala com
+    o app; ele so' recebe o job que o LiveKit despacha. Metadata ausente ou
+    malformada nao pode derrubar a sessao, entao cai em dicionario vazio e a
+    conversa segue sem identidade, como era antes.
+    """
+    bruto = getattr(getattr(ctx, "job", None), "metadata", "") or ""
+    if not bruto:
+        return {}
+    try:
+        dados = json.loads(bruto)
+        return dados if isinstance(dados, dict) else {}
+    except (ValueError, TypeError):
+        logger.warning("metadata do job ilegivel: %r", bruto[:120])
+        return {}
+
+
 def _first_participant_identity(room: object) -> str:
     try:
         participants = getattr(room, "remote_participants", {}) or {}
@@ -194,10 +213,22 @@ async def iara_session(ctx: JobContext) -> None:
 
     # O session_id e' o nome da sala. E' unico por conversa e o n8n pode usa-lo
     # como chave de memoria do fluxo sem precisar inventar identificador.
+    dados = _dados_da_sessao(ctx)
     brain = N8nBrain(
         session_id=room_name,
         user_id=_first_participant_identity(ctx.room),
+        telefone=str(dados.get("telefone", "")),
+        nome=str(dados.get("nome", "")),
     )
+    if dados:
+        logger.info(
+            "sessao identificada telefone=%s nome=%r empresa=%r",
+            # So' os ultimos digitos no log: telefone e' dado pessoal e o log
+            # fica em disco no VPS.
+            ("..." + str(dados.get("telefone", ""))[-4:]) if dados.get("telefone") else "(sem)",
+            dados.get("nome", ""),
+            dados.get("empresa", ""),
+        )
 
     session = build_session()
     recorder.attach(session)

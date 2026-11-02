@@ -11,6 +11,7 @@ Rodar:
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -71,6 +72,10 @@ class TokenRequest(BaseModel):
     # usa o padrao do servidor. Existe para o cliente comparar os dois sem
     # precisar de deploy entre um teste e outro.
     avatar_engine: str = Field(default="", max_length=20)
+    # Identidade da pessoa na plataforma do cliente. O fluxo n8n dele procura
+    # em dados_cliente por telefone e decide plano pago ou gratuito. So' o
+    # digito interessa; a normalizacao acontece em _so_digitos.
+    telefone: str = Field(default="", max_length=32)
 
 
 class TokenResponse(BaseModel):
@@ -235,7 +240,17 @@ def _agente_do_motor(motor: str) -> str:
     return settings.agent_name
 
 
-async def dispatch_agent(room: str, motor: str = "") -> None:
+def _so_digitos(valor: str) -> str:
+    """Normaliza telefone para so' digitos.
+
+    A pessoa digita de todo jeito: com parenteses, traco, espaco, +55. O n8n
+    do cliente filtra o banco por igualdade exata, entao duas grafias do mesmo
+    numero viram duas pessoas diferentes. Normalizar aqui, uma vez, evita isso.
+    """
+    return re.sub(r"\D", "", valor or "")[:20]
+
+
+async def dispatch_agent(room: str, motor: str = "", dados: dict | None = None) -> None:
     """Pede ao LiveKit que coloque o agente da IARA nesta sala.
 
     O agente registra com `agent_name`, entao o LiveKit NAO o coloca sozinho
@@ -258,7 +273,14 @@ async def dispatch_agent(room: str, motor: str = "") -> None:
     )
     try:
         await lkapi.agent_dispatch.create_dispatch(
-            api.CreateAgentDispatchRequest(room=room, agent_name=agente)
+            api.CreateAgentDispatchRequest(
+                room=room,
+                agent_name=agente,
+                # Unico caminho para o agente saber quem esta do outro lado:
+                # ele nao fala com o app, so' recebe o job. O que vai aqui
+                # chega em ctx.job.metadata.
+                metadata=json.dumps(dados or {}, ensure_ascii=False),
+            )
         )
         logger.info("agente %s despachado para %s motor=%s", agente, room, motor or "padrao")
     except Exception as exc:
@@ -331,7 +353,17 @@ async def create_token(
     # O agente entra antes de o app conectar. Assim o avatar ja esta na sala
     # quando o usuario chega, em vez de o usuario esperar olhando o circulo.
     try:
-        await dispatch_agent(room, req.avatar_engine)
+        await dispatch_agent(
+            room,
+            req.avatar_engine,
+            {
+                # O telefone pode vir do pedido (web) ou da conta (app).
+                "telefone": _so_digitos(req.telefone),
+                "nome": (usuario.nome if usuario else req.display_name) or "",
+                "codigo_acesso": autorizacao.codigo,
+                "empresa": autorizacao.empresa,
+            },
+        )
     except Exception:
         # Despacho falhou: devolve a reserva, senao o minuto fica preso num
         # codigo por causa de um erro que nao foi do usuario.

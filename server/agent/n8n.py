@@ -65,10 +65,20 @@ class N8nBrain:
         *,
         session_id: str,
         user_id: str = "",
+        telefone: str = "",
+        nome: str = "",
         webhook_url: str | None = None,
     ) -> None:
         self._session_id = session_id
         self._user_id = user_id
+        # Identidade da pessoa na plataforma do cliente. O fluxo dele procura
+        # a pessoa em dados_cliente pelo telefone, confere em
+        # numeros_autorizados e decide plano pago ou gratuito. Sem isto cada
+        # conversa e' um desconhecido novo.
+        self._telefone = telefone
+        # O fluxo do cliente ja le body.user_name desde sempre; nos nunca
+        # enviamos, entao ele tratava todo mundo como "colaborador".
+        self._nome = nome
         self._url = (webhook_url or settings.n8n_webhook_url).strip()
         self._turn = 0
         self._history: list[_Turn] = []
@@ -113,6 +123,10 @@ class N8nBrain:
             "session_id": self._session_id,
             "room": self._session_id,
             "user_id": self._user_id,
+            # Vao em todo turno, nao so' no primeiro: o n8n filtra o banco por
+            # telefone a cada mensagem para decidir o plano.
+            "telefone": self._telefone,
+            "user_name": self._nome,
             "turn": self._turn,
             "locale": settings.stt_language,
             "text": text,
