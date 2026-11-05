@@ -19,7 +19,11 @@ export function telaInicio(acoes: {
   const botao = h('button', { class: 'botao', type: 'button' }, 'Conversar com a IARA')
   botao.addEventListener('click', acoes.aoComecar)
 
-  const trocar = h('button', { class: 'botao--texto', type: 'button' }, 'Trocar telefone')
+  // As duas classes, e nao so' a modificadora: `.botao--texto` muda fundo,
+  // largura e cor, mas quem zera a borda e' `.botao`. Sozinha, ela deixava o
+  // botao com a borda cinza que o navegador desenha por padrao, e o unico
+  // botao da web saia com cara de formulario antigo.
+  const trocar = h('button', { class: 'botao botao--texto', type: 'button' }, 'Trocar telefone')
   trocar.addEventListener('click', acoes.aoTrocarTelefone)
 
   const quemEstaFalando = h('p', { class: 'rodape-nota' })
