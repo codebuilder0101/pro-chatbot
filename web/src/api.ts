@@ -6,7 +6,8 @@
  * entra, publica o microfone e desenha o video que aparecer.
  */
 
-import { API_BASE, MOTOR_AVATAR } from './config'
+import { API_BASE, MOTOR_AVATAR, MOTOR_VOZ } from './config'
+import type { Modo } from './estado'
 
 export interface Credenciais {
   livekitUrl: string
@@ -60,7 +61,13 @@ export async function pedirSessao(dados: {
   telefone: string
   nome: string
   codigo: string
+  modo: Modo
 }): Promise<Credenciais> {
+  // O modo escolhido decide o motor, e o motor decide para qual worker o
+  // servidor despacha. No modo com imagem seguimos mandando MOTOR_AVATAR, que
+  // e' vazio em producao e so' tem valor nos builds de comparacao.
+  const motor = dados.modo === 'voz' ? MOTOR_VOZ : MOTOR_AVATAR
+
   let resposta: Response
   try {
     resposta = await fetch(`${API_BASE}/session`, {
@@ -70,7 +77,7 @@ export async function pedirSessao(dados: {
         telefone: dados.telefone,
         nome: dados.nome,
         access_code: dados.codigo,
-        avatar_engine: MOTOR_AVATAR,
+        avatar_engine: motor,
       }),
     })
   } catch {

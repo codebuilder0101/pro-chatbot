@@ -9,7 +9,7 @@ from __future__ import annotations
 from ..config import settings
 from .base import AvatarEngine, AvatarEngineError
 
-ENGINES = ("heygen", "bithuman")
+ENGINES = ("heygen", "bithuman", "voz")
 
 
 def create_avatar_engine(name: str | None = None) -> AvatarEngine:
@@ -24,6 +24,13 @@ def create_avatar_engine(name: str | None = None) -> AvatarEngine:
         from .bithuman import BitHumanAvatar
 
         return BitHumanAvatar()
+
+    # Modo so' de voz. Nao e' fornecedor, e' a ausencia de um; entra aqui
+    # para o entrypoint continuar com um caminho so'.
+    if engine == "voz":
+        from .voz import SemAvatar
+
+        return SemAvatar()
 
     raise AvatarEngineError(
         f"AVATAR_ENGINE invalido: {engine!r}. Valores aceitos: {', '.join(ENGINES)}."

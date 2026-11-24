@@ -95,6 +95,12 @@ class Settings:
     agent_name_bithuman: str = field(
         default_factory=lambda: _s("AGENT_NAME_BITHUMAN", "iara-bithuman")
     )
+    # Worker do modo so' de voz, rodando com AVATAR_ENGINE=voz. Mesmo arranjo
+    # do de cima: o motor e' escolhido escolhendo o worker, nao com um `if`
+    # dentro da sessao. Vazio desliga a opcao e o pedido cai no padrao, com
+    # video - o que para o bolso erra para o lado caro, entao conferir que
+    # este worker esta no ar faz parte de habilitar o modo.
+    agent_name_voz: str = field(default_factory=lambda: _s("AGENT_NAME_VOZ", "iara-voz"))
 
     # STT
     deepgram_model: str = field(default_factory=lambda: _s("DEEPGRAM_MODEL", "nova-3"))

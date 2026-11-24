@@ -239,6 +239,12 @@ def _agente_do_motor(motor: str) -> str:
     motor = (motor or "").strip().lower()
     if motor == "bithuman" and settings.agent_name_bithuman:
         return settings.agent_name_bithuman
+    # Modo so' de voz. Se o worker nao estiver configurado, cai no padrao com
+    # video: a conversa acontece, mas no motor caro. Preferir isso a recusar
+    # e' decisao consciente - quem abriu o site nao tem como saber que falta
+    # um servico do nosso lado.
+    if motor == "voz" and settings.agent_name_voz:
+        return settings.agent_name_voz
     return settings.agent_name
 
 

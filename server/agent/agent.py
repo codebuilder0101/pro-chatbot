@@ -408,7 +408,9 @@ async def iara_session(ctx: JobContext) -> None:
     safe_on(session, "agent_state_changed", _estado_da_iara)
     safe_on(session, "conversation_item_added", lambda _ev: limits.touch())
 
-    if settings.measure_avatar_video:
+    # No modo so' de voz nao existe primeiro quadro para medir, e a sonda
+    # ficaria pendurada esperando uma faixa de video que nunca vem.
+    if settings.measure_avatar_video and engine.publishes_video:
         probe = AvatarVideoProbe(ctx.room, recorder)
         probe.start()
 
@@ -468,6 +470,12 @@ async def wait_for_app_ready(room: object, timeout_s: float = 8.0) -> bool:
     E um handshake, nao um atraso fixo: em rede boa sai na hora, em rede ruim
     espera o necessario. Se o sinal nao vier dentro do timeout, fala assim
     mesmo - melhor uma saudacao cortada do que silencio.
+
+    Vale para o modo so' de voz tambem, e e' por isso que a espera nao e'
+    pulada quando nao ha video: o problema nunca foi a imagem, foi a assinatura
+    das faixas. Sem video, o cliente manda o mesmo atributo quando assina o
+    AUDIO do agente. Cliente antigo, que so' sinaliza com video, cai no timeout
+    e fala depois dele.
     """
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:

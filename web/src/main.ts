@@ -14,6 +14,7 @@
 
 import './estilo.css'
 
+import { VOZ_FIXA } from './config'
 import { ESTADO_INICIAL, Loja, type Estado } from './estado'
 import type { Sala } from './sala'
 import {
@@ -64,6 +65,10 @@ function iniciar(): void {
     nome: identidade.nome,
     codigo: identidade.codigo,
     fase: jaIdentificada ? 'inicio' : 'entrada',
+    // Quem chegou pelo subdominio de voz ja comeca travado nele. O estado
+    // inicial puro continua em `video`, para os testes nao dependerem do
+    // hostname da maquina onde rodam.
+    modo: VOZ_FIXA ? 'voz' : 'video',
   })
 
   // -- carregamento tardio do SDK ---------------------------------------
@@ -130,8 +135,11 @@ function iniciar(): void {
 
       case 'inicio':
         return telaInicio({
-          aoComecar: () => {
-            loja.altera({ carregando: true })
+          aoComecar: (modo) => {
+            // O modo entra no estado ANTES de iniciar: a Sala le dele para
+            // montar o pedido da sessao e para saber se deve esperar faixa de
+            // video ou de audio.
+            loja.altera({ carregando: true, modo })
             void comSala(async (sala) => {
               await sala.iniciar()
               loja.altera({ carregando: false })

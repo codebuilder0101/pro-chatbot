@@ -38,6 +38,17 @@ class AvatarEngine(abc.ABC):
         """
         return True
 
+    @property
+    def publishes_video(self) -> bool:
+        """False quando o motor nao publica faixa de video nenhuma.
+
+        Existe para o modo so' de voz. Duas coisas no entrypoint dependem de
+        haver imagem: a sonda que mede o primeiro quadro do avatar, que sem
+        video nao tem o que medir, e o aperto de mao de prontidao, que passa a
+        esperar o audio em vez da imagem.
+        """
+        return True
+
     @abc.abstractmethod
     async def start(self, session: Any, room: Any) -> None:
         """Entra na sala e comeca a publicar a faixa de video do avatar."""

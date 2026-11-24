@@ -60,10 +60,31 @@ abrir pelo IP da máquina na rede local, não.
 ## Testes
 
 ```bash
-npm test             # 34 testes de DOM com jsdom
+npm test             # testes de DOM com jsdom
 npm run check        # type check
 npm run build        # check + build de produção
 ```
+
+> **Atenção, armadilha de ambiente.** Em 24/11/2026, nesta máquina, `npm test`
+> não roda: o `package.json` pede `vitest@^5`, e o registro serve o `vitest`
+> 5.x mas **não** serve o `@vitest/runner` 5.x, que ele precisa. A última
+> versão publicada do runner é a 4.1.11. O sintoma engana: o erro é
+> `Cannot read properties of undefined (reading 'config')` na linha do
+> `describe`, que parece defeito no teste. Não é. `npm ci` reproduz, porque o
+> problema está no que o lockfile pede.
+>
+> Importar só `it` e `expect` funciona; `describe`, `beforeEach` e `vi` são os
+> que vêm do runner ausente. Para confirmar em um minuto, em vez de repetir a
+> investigação:
+>
+> ```bash
+> npm view @vitest/runner version      # 4.1.11 => o pin ^5 não é instalável
+> ```
+>
+> A saída é baixar o `vitest` para `^4`, e isso mexe no lockfile. Não fiz por
+> ser decisão de dependência, não de código. Enquanto isso, o que garante o
+> cliente web é `npm run check` mais `npm run build`, e a prova de
+> comportamento é `server/tests/e2e_web.py`, do lado do servidor.
 
 Os testes cobrem o que o type check não vê: a tela monta, a validação do
 telefone recusa o que precisa, o rótulo de estado não acende "Falando" antes
@@ -101,12 +122,44 @@ lá. Isso existe porque o nome pretendido, `app.iara.ia.br`, ainda não foi
 criado, e um único nome que não resolve derrubaria o pedido inteiro do
 certbot.
 
+## Modo só de voz, e o subdomínio
+
+A mesma página serve os dois modos. Não existe segundo aplicativo e não existe
+segundo build.
+
+| endereço | o que a pessoa vê |
+|---|---|
+| `www.iara.ia.br` | dois botões: conversar com vídeo, ou só por voz |
+| `voice.iara.ia.br` | um botão. Nenhuma menção a vídeo |
+
+Quem decide é `VOZ_FIXA`, em `src/config.ts`, lido do `location.hostname` em
+tempo de execução. Por isso um build só atende os dois endereços.
+
+**Isso decide apenas o que a tela oferece.** O motor de verdade é escolhido
+pelo servidor, no instante em que ele reserva os minutos: senão bastaria
+editar o que roda no navegador para gastar crédito de voz abrindo vídeo.
+
+Dois sites separados foram considerados e recusados. Todo conserto do cliente
+web passaria a ser feito duas vezes, e a escolha entre vídeo e voz na mesma
+tela, que o cliente pediu, deixaria de ser possível.
+
+Para habilitar:
+
+1. No Cloudflare, registro `A` de `voice` apontando para o VPS, **nuvem
+   cinza**.
+2. No `.env` do VPS, acrescentar `voice.iara.ia.br` em `WEB_DOMAIN_ALIASES`.
+3. `bash deploy/steps/09_web.sh` — o certbot expande o certificado existente.
+4. `bash deploy/steps/10_agent_voz.sh` — sobe o worker `iara-voz`. **Sem ele o
+   pedido de voz cai no worker padrão e a conversa acontece com avatar de
+   vídeo, cobrando o preço do caro, sem erro na tela.**
+
 ## Variáveis
 
 | | |
 |---|---|
 | `VITE_API_BASE` | base da API. Padrão `/api`, que é o que o nginx atende |
 | `VITE_AVATAR_ENGINE` | `heygen`, `bithuman`, ou vazio para o padrão do servidor |
+| `VITE_MODO_VOZ` | `1` trava o build no modo só de voz. Só para desenvolvimento: em produção quem decide é o hostname |
 
 Nenhuma delas é segredo, e isso é proposital: tudo que entra no bundle é
 público.
