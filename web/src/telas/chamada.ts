@@ -123,32 +123,20 @@ export function telaChamada(acoes: {
         mostrar(pilula, false)
       }
 
-      // Prende e solta a faixa sem tocar no elemento. O retrato sai de cena
-      // quando ha video, porque e o video que toma o lugar dele.
+      // Prende e solta a faixa sem tocar no elemento.
       if (estado.faixaAvatar && faixaPresa !== estado.faixaAvatar) {
         estado.faixaAvatar.attach(video)
         faixaPresa = estado.faixaAvatar
         mostrar(video, true)
         mostrar(retrato, false)
+        mostrar(girando, false)
       } else if (!estado.faixaAvatar && faixaPresa) {
         ;(faixaPresa as { detach: (el: HTMLMediaElement) => void }).detach(video)
         faixaPresa = null
         mostrar(video, false)
         mostrar(retrato, true)
+        mostrar(girando, true)
       }
-
-      // O circulo quer dizer "esperando a IARA", e quem decide isso e a fase,
-      // nao a presenca da faixa de video. Duas razoes para estar fora dos
-      // ramos acima.
-      //
-      // No modo so' de voz nunca existe faixa, entao nenhum dos dois ramos
-      // roda e o circulo giraria para sempre.
-      //
-      // E esta tela e reaproveitada entre conversas, de proposito: recriar o
-      // <video> custa um piscar preto. Com o circulo amarrado aos ramos, uma
-      // conversa por voz terminava com ele escondido e a conversa por video
-      // seguinte comecava sem circulo nenhum, parada no retrato.
-      mostrar(girando, estado.fase !== 'ativa')
 
       palco.classList.toggle('palco--falando', estado.agente === 'falando')
       texto(rotulo, rotuloDoEstado(estado))

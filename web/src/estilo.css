@@ -191,16 +191,6 @@ input::placeholder {
   cursor: progress;
 }
 
-/* Segunda acao da tela inicial: mesma forma do botao principal, peso visual
-   menor. Contorno em vez de preenchimento, para a escolha de video continuar
-   sendo a obvia sem que a de voz pareca desabilitada. */
-.botao--contorno {
-  background: none;
-  border: 1px solid var(--lilac-deep);
-  color: var(--mist);
-  margin-top: 10px;
-}
-
 .botao--texto {
   background: none;
   color: var(--mist-dim);

@@ -15,10 +15,7 @@ export type Fase =
   | 'inicio'
   /** Pedindo token e abrindo a sala. */
   | 'conectando'
-  /**
-   * Na sala, mas a IARA ainda nao chegou: no modo com imagem falta a faixa de
-   * video, no modo so' de voz falta a faixa de audio do agente.
-   */
+  /** Na sala, mas o avatar ainda nao publicou video. */
   | 'esperandoAvatar'
   /** Video na tela, conversa rolando. */
   | 'ativa'
@@ -42,16 +39,6 @@ export type EstadoAgente = 'desconhecido' | 'iniciando' | 'ouvindo' | 'pensando'
 
 export type MotivoFim = 'usuario' | 'servidor' | 'rede'
 
-/**
- * Com imagem ou so' voz.
- *
- * Escolhido na tela inicial, ou travado em `voz` quando a pessoa entrou pelo
- * subdominio de voz. Vai no pedido da sessao e decide para qual worker o
- * servidor despacha, porque o motor de avatar e configuracao de processo, nao
- * de sessao.
- */
-export type Modo = 'video' | 'voz'
-
 export interface Estado {
   fase: Fase
   agente: EstadoAgente
@@ -74,11 +61,6 @@ export interface Estado {
   micNegado: boolean
   /** Verdadeiro enquanto um pedido ao servidor esta no ar. */
   carregando: boolean
-  /**
-   * Com imagem ou so' voz. No modo `voz` nunca chega faixa de video, e quem
-   * marca o inicio da conversa e a faixa de audio do agente.
-   */
-  modo: Modo
 }
 
 export const ESTADO_INICIAL: Estado = {
@@ -96,9 +78,6 @@ export const ESTADO_INICIAL: Estado = {
   codigo: '',
   micNegado: false,
   carregando: false,
-  // Padrao com imagem. Quem entra pelo subdominio de voz tem isto trocado no
-  // main.ts, para o estado inicial continuar puro e testavel sem o hostname.
-  modo: 'video',
 }
 
 export function estadoDoAgente(bruto: string | undefined): EstadoAgente {

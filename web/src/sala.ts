@@ -85,9 +85,9 @@ export class Sala {
     }
 
     // 2. Credencial de sala.
-    const { telefone, nome, codigo, modo } = this.loja.atual
+    const { telefone, nome, codigo } = this.loja.atual
     try {
-      this.credenciais = await pedirSessao({ telefone, nome, codigo, modo })
+      this.credenciais = await pedirSessao({ telefone, nome, codigo })
     } catch (erro) {
       this.soltarMicrofone()
       const mensagem =
@@ -153,21 +153,6 @@ export class Sala {
       })
 
       .on(RoomEvent.TrackSubscribed, (faixa: RemoteTrack, _pub, participante) => {
-        // Modo so' de voz: nunca chega faixa de video, e quem marca o inicio
-        // da conversa e' o audio do agente. Sem este caminho, tres coisas
-        // quebram de uma vez: a tela fica presa em "Chamando a IARA", o
-        // rotulo de "falando" nunca acende - ele compara com
-        // identidadeAvatar - e o agente espera o timeout do aperto de mao
-        // antes de dar a saudacao, uns oito segundos de silencio.
-        if (this.loja.atual.modo === 'voz') {
-          if (faixa.kind !== Track.Kind.Audio) return
-          if (this.identidadeAvatar) return
-          this.identidadeAvatar = participante.identity
-          this.loja.altera({ fase: 'ativa' })
-          void this.avisarQueEstaPronto()
-          return
-        }
-
         if (faixa.kind !== Track.Kind.Video) return
         if (this.loja.atual.faixaAvatar) return
 
@@ -223,7 +208,7 @@ export class Sala {
       .on(RoomEvent.Reconnected, () => {
         this.tentativa = 0
         this.loja.altera({
-          fase: this.iaraJaChegou() ? 'ativa' : 'esperandoAvatar',
+          fase: this.loja.atual.faixaAvatar ? 'ativa' : 'esperandoAvatar',
           aviso: null,
         })
       })
@@ -233,21 +218,6 @@ export class Sala {
       .on(RoomEvent.MediaDevicesError, (erro: Error) => {
         console.error('erro de dispositivo de midia', erro)
       })
-  }
-
-  /**
-   * A IARA ja chegou nesta conexao?
-   *
-   * Com imagem, o sinal e a faixa de video. So' na voz nao existe faixa de
-   * video, e o sinal e ter reconhecido a identidade dela pelo audio. Usado
-   * depois de reconectar: sem distinguir os dois casos, o modo de voz voltava
-   * para "Chamando a IARA" e ficava preso ali, porque a faixa de video que a
-   * condicao antiga procurava nunca iria aparecer.
-   */
-  private iaraJaChegou(): boolean {
-    return this.loja.atual.modo === 'voz'
-      ? Boolean(this.identidadeAvatar)
-      : Boolean(this.loja.atual.faixaAvatar)
   }
 
   /**
@@ -384,12 +354,6 @@ export class Sala {
   }
 
   private async desmontarSala(): Promise<void> {
-    // A identidade do avatar vale por conexao, nao por conversa: numa
-    // reconexao os participantes entram de novo e podem ter outra identidade.
-    // No modo so' de voz isto e' o que permite reconhecer a IARA chegando
-    // outra vez, porque ali nao existe faixa de video para servir de sinal.
-    this.identidadeAvatar = null
-
     const sala = this.sala
     if (!sala) return
     this.sala = null
