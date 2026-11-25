@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from agent.avatar import create_avatar_engine
 from agent.config import settings
 
-from .codes import CodigoInvalido, RegistroDeCodigos
+from .codes import CodigoInvalido, RegistroDeCodigos, gerar
 from .db import Banco
 from .limites import FreioDeSessoes, LimiteExcedido
 from .users import ErroDeCadastro, Usuario, Usuarios
@@ -133,13 +133,56 @@ def require_admin_token(x_admin_token: str = Header(default="")) -> None:
         )
 
 
-#: Mensagem unica para qualquer recusa de codigo. De proposito: dizer "codigo
-#: vencido" em vez de "codigo desconhecido" entrega ao atacante quais codigos
-#: existem. O motivo real vai para o log do servidor.
+#: Mensagem unica para qualquer recusa que fale do registro de codigos. De
+#: proposito: dizer "codigo vencido" em vez de "codigo desconhecido" entrega
+#: ao atacante quais codigos existem. O motivo real vai para o log.
+#:
+#: So' que uma frase para cinco causas diferentes ja' custou dois dias de
+#: suporte. O cliente le "invalido ou sem saldo" e nao sabe se errou a
+#: digitacao ou se o saldo acabou; do nosso lado, descobrir qual foi exige ler
+#: o journal e adivinhar o horario pelo print que ele mandou.
+#:
+#: Dai a referencia: um codigo curto que aparece na tela E no log, na mesma
+#: linha do motivo real. O print do cliente vira diagnostico num grep, e nada
+#: sobre o registro vaza para quem esta' tentando adivinhar codigo.
 _RECUSA = (
     "Codigo de acesso invalido ou sem saldo. "
     "Confira com quem te passou o codigo."
 )
+
+#: `codigo vazio` e' a unica recusa que nao fala do registro: ela so' diz que
+#: o campo chegou em branco. Nao entrega pista nenhuma a um atacante, e e' a
+#: unica que a pessoa resolve sozinha, entao ganha a propria frase. Sem
+#: referencia, porque nao ha o que diagnosticar depois.
+_RECUSA_VAZIO = "Digite o codigo de acesso que a sua empresa enviou."
+
+#: Tamanho da referencia. Seis caracteres do alfabeto de `gerar`, que ja' evita
+#: O/0, I/1 e L, porque esta referencia e' ditada e redigitada por gente.
+_TAMANHO_REFERENCIA = 6
+
+
+def _recusar_codigo(exc: CodigoInvalido, **contexto: object) -> HTTPException:
+    """Registra o motivo real e devolve o 403 que vai para a tela.
+
+    Devolve em vez de levantar para que quem chama use `raise ... from exc` e
+    o rastro da excecao original nao se perca.
+    """
+    detalhes = " ".join(f"{k}={v}" for k, v in contexto.items())
+
+    if exc.motivo == "codigo vazio":
+        logger.warning("codigo recusado motivo=%s %s", exc.motivo, detalhes)
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=_RECUSA_VAZIO
+        )
+
+    referencia = gerar(_TAMANHO_REFERENCIA)
+    logger.warning(
+        "codigo recusado motivo=%s ref=%s %s", exc.motivo, referencia, detalhes
+    )
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"{_RECUSA} Referencia {referencia}.",
+    )
 
 
 def _token_do_header(authorization: str) -> str:
@@ -173,10 +216,7 @@ async def _autorizar(codigo: str, sala: str):
     try:
         return await codigos.autorizar(codigo, sala, settings.session_max_minutes)
     except CodigoInvalido as exc:
-        logger.warning("codigo recusado sala=%s motivo=%s", sala, exc.motivo)
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail=_RECUSA
-        ) from exc
+        raise _recusar_codigo(exc, sala=sala) from exc
     except (OSError, ValueError) as exc:
         logger.exception("falha ao ler o registro de codigos")
         raise HTTPException(
@@ -668,8 +708,7 @@ async def _conferir_codigo_do_cadastro(codigo: str) -> str | None:
     try:
         return await codigos.validar(codigo)
     except CodigoInvalido as exc:
-        logger.warning("cadastro recusado motivo=%s", exc.motivo)
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_RECUSA) from exc
+        raise _recusar_codigo(exc, origem="cadastro") from exc
 
 
 @app.post("/auth/register", response_model=SessaoResponse, dependencies=[Depends(require_shared_secret)])

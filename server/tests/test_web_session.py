@@ -175,6 +175,98 @@ def main() -> int:
     )
     checa(not despachos, "codigo recusado nao despacha agente")
 
+    # -- a referencia da recusa -------------------------------------------
+    #
+    # A mensagem na tela nao pode dizer QUAL das cinco causas foi, senao
+    # quem adivinha codigo descobre quais existem. Mas ela tem de levar algo
+    # que permita descobrir depois, pelo print que o cliente manda. Esse algo
+    # e' a referencia, que vai na tela e no log junto do motivo real.
+    print("\n=== referencia da recusa ===")
+
+    import logging
+    import re
+
+    class Captura(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.linhas: list[str] = []
+
+        def emit(self, registro: logging.LogRecord) -> None:
+            self.linhas.append(registro.getMessage())
+
+    captura = Captura()
+    logging.getLogger("iara.token").addHandler(captura)
+
+    # Quatro codigos, cada um reprovado por um motivo diferente.
+    asyncio.run(srv.codigos.criar(empresa="Desativada", codigo="DESATIV2", teto_minutos=100))
+    asyncio.run(srv.codigos.alterar("DESATIV2", ativo=False))
+    asyncio.run(srv.codigos.criar(empresa="Vencida", codigo="VENCIDO2", teto_minutos=100))
+    asyncio.run(srv.codigos.alterar("VENCIDO2", validade="2020-01-01"))
+    # Teto de 20 e' exatamente uma sessao: a primeira passa, a segunda nao.
+    asyncio.run(srv.codigos.criar(empresa="No teto", codigo="NOTETO22", teto_minutos=20))
+
+    def pedir(codigo: str | None, telefone: str) -> tuple[int, str]:
+        novo_freio()
+        corpo: dict[str, str] = {"telefone": telefone}
+        if codigo is not None:
+            corpo["access_code"] = codigo
+        resposta = cliente.post("/web/session", headers=CHAVE, json=corpo)
+        return resposta.status_code, resposta.json().get("detail", "")
+
+    # Gasta o teto de NOTETO22 para que o proximo pedido bata no limite.
+    pedir("NOTETO22", "11900000001")
+
+    casos = {
+        "desconhecido": pedir("NAOEXISTE", "11900000002"),
+        "desativado": pedir("DESATIV2", "11900000003"),
+        "vencido": pedir("VENCIDO2", "11900000004"),
+        "no teto": pedir("NOTETO22", "11900000005"),
+    }
+    vazio = pedir(None, "11900000006")
+
+    referencias: dict[str, str] = {}
+    for nome, (codigo_http, detalhe) in casos.items():
+        achado = re.search(r"Referencia ([A-Z0-9]{6})\.$", detalhe)
+        checa(codigo_http == 403, f"{nome} da 403 (deu {codigo_http})")
+        checa(achado is not None, f"{nome} leva referencia na mensagem ({detalhe!r})")
+        if achado:
+            referencias[nome] = achado.group(1)
+
+    # O texto antes da referencia tem de ser identico nos quatro, senao a
+    # propria mensagem conta qual foi a causa.
+    sem_referencia = {
+        re.sub(r" Referencia [A-Z0-9]{6}\.$", "", detalhe) for _, detalhe in casos.values()
+    }
+    checa(len(sem_referencia) == 1, f"os quatro motivos dao a mesma frase ({sem_referencia})")
+
+    # Referencias diferentes a cada recusa: uma repetida casaria a linha
+    # errada do log.
+    checa(
+        len(set(referencias.values())) == len(referencias),
+        f"cada recusa tem referencia propria ({referencias})",
+    )
+
+    # O alfabeto evita O/0, I/1 e L porque a referencia e' ditada por telefone.
+    checa(
+        all(not set(r) & set("O0I1L") for r in referencias.values()),
+        f"referencia sem caractere ambiguo ({referencias})",
+    )
+
+    # Campo em branco nao fala do registro, entao ganha frase propria e nao
+    # precisa de referencia: nao ha o que diagnosticar depois.
+    checa(vazio[0] == 403, f"codigo em branco da 403 (deu {vazio[0]})")
+    checa("Digite o codigo" in vazio[1], f"em branco pede para digitar ({vazio[1]!r})")
+    checa("Referencia" not in vazio[1], "em branco nao leva referencia")
+
+    # E o log tem de casar a referencia com o motivo real, que e' o unico
+    # ponto de todo este mecanismo.
+    for nome, referencia in referencias.items():
+        linha = next((l for l in captura.linhas if f"ref={referencia}" in l), "")
+        checa(bool(linha), f"referencia de {nome} aparece no log")
+        checa("motivo=" in linha, f"log de {nome} diz o motivo real ({linha})")
+
+    logging.getLogger("iara.token").removeHandler(captura)
+
     # -- freio -------------------------------------------------------------
     print("\n=== freio: dois cliques seguidos ===")
     novo_freio()
