@@ -8,10 +8,17 @@
  * depende de "ela chegou": sair da tela de espera, e avisar o agente de que
  * pode falar.
  *
- * **Quem toca o som.** Ninguem, explicitamente. O SDK do LiveKit prende as
- * faixas de audio remotas num elemento proprio e toca sozinho. Prender de
- * novo aqui tocaria duas vezes. Por isso esta classe assina o audio para
- * saber que ele chegou, e nao mexe nele.
+ * **Quem toca o som: nos, e tem de ser explicito.** Eu assumi o contrario na
+ * primeira versao e o produto saiu mudo no primeiro teste real, em
+ * 27/11/2026. O SDK do LiveKit **nao** toca faixa remota sozinho: assinar
+ * entrega os dados, e so'. Enquanto a faixa nao estiver presa a um elemento
+ * de midia que esteja no documento, nao sai som nenhum, e nada no console
+ * acusa, porque do ponto de vista do SDK esta tudo certo.
+ *
+ * No avatar de video isso passou despercebido porque la' a faixa e' presa ao
+ * `<video>` para mostrar o rosto, e o audio vem junto de carona. Aqui nao ha
+ * `<video>`, entao o passo precisa existir por conta propria. Ver
+ * `prenderAudio`.
  *
  * As tres diferencas que o navegador impoe, iguais as do avatar de video:
  *
@@ -38,6 +45,7 @@ import {
 } from 'livekit-client'
 
 import { pedirSessao, ErroDeServidor, type Credenciais } from './api'
+import { prenderAudio, soltarAudio, type AudioPreso, type FaixaTocavel } from './audioRemoto'
 import { ESPERA_RECONEXAO } from './config'
 import { estadoDoAgente, type Loja, type MotivoFim } from './estado'
 
@@ -68,6 +76,8 @@ export class Sala {
   private credenciais: Credenciais | null = null
   /** Identidade do participante que trouxe o audio da IARA. */
   private identidadeIara: string | null = null
+  /** Faixa da IARA presa a um elemento que a toca. Ver `audioRemoto.ts`. */
+  private audio: AudioPreso | null = null
   private tentativa = 0
   private encerradaPelaPessoa = false
   private cronometro: number | null = null
@@ -145,11 +155,14 @@ export class Sala {
     const sala = new Room({
       // DESLIGADOS de proposito.
       //
-      // adaptiveStream so' assina a faixa quando ha um elemento preso a ela.
-      // Num produto so' de voz isso e' perigoso de um jeito que nao era no
-      // video: nao existe elemento nosso preso em nada, porque quem toca o
-      // audio e' o proprio SDK. Deixar ligado e' convidar a faixa a nao ser
-      // assinada, e sem assinatura nao ha som nenhum.
+      // adaptiveStream existe para poupar banda de VIDEO, ajustando a
+      // qualidade ao tamanho do elemento na tela. Aqui nao ha video, entao
+      // ele nao tem o que otimizar, e em compensacao amarra a assinatura da
+      // faixa a' existencia de um elemento preso a ela. Esse elemento agora
+      // existe, mas so' depois do `attach`, e nao vale correr o risco de uma
+      // ordem de eventos deixar a conversa muda para economizar nada.
+      //
+      // dynacast e' sobre camadas de video publicadas. Tambem nao se aplica.
       adaptiveStream: false,
       dynacast: false,
     })
@@ -188,15 +201,26 @@ export class Sala {
         if (faixa.kind !== Track.Kind.Audio) return
         if (this.identidadeIara) return
 
+        // Antes de qualquer coisa: sem isto a conversa inteira acontece em
+        // silencio e tudo o mais parece funcionar. Defensivo contra duas
+        // presas ao mesmo tempo, que dariam eco da voz dela.
+        this.audio = soltarAudio(this.audio)
+        this.audio = prenderAudio(faixa as unknown as FaixaTocavel)
+
         this.identidadeIara = participante.identity
         this.loja.altera({ fase: 'ativa', aviso: null })
         void this.avisarQueEstaPronto()
+        // A faixa so' existe agora, entao agora e' a hora de saber se o
+        // navegador deixa toca-la. Perguntar antes dela chegar responde sempre
+        // que sim, e o botao de desbloqueio nunca apareceria.
+        void this.tentarLiberarAudio()
       })
 
       .on(RoomEvent.TrackUnsubscribed, (faixa: RemoteTrack, _pub, participante) => {
         if (faixa.kind !== Track.Kind.Audio) return
         if (participante.identity !== this.identidadeIara) return
 
+        this.audio = soltarAudio(this.audio)
         this.identidadeIara = null
         this.loja.altera({
           // Durante uma reconexao a faixa cai e volta. Rebaixar a fase aqui
@@ -390,6 +414,7 @@ export class Sala {
     // Zerado junto com a sala. Sem isto, a conversa seguinte comecaria
     // achando que a IARA ja' chegou, pularia a tela de espera e nunca
     // mandaria o sinal de prontidao: a saudacao sairia oito segundos tarde.
+    this.audio = soltarAudio(this.audio)
     this.identidadeIara = null
 
     const sala = this.sala
