@@ -3,11 +3,18 @@
  *
  * Duas coisas aqui valem mais do que as outras.
  *
- * **Nao pode existir <video> na tela da chamada.** E' o que separa este
- * produto do avatar de video. Um elemento de video esquecido aqui nao
- * quebraria nada visivel, mas assinaria faixa de video se algum dia um motor
- * caro fosse despachado para este endereco por engano, e o produto barato
- * passaria a pagar o preco do caro sem ninguem notar.
+ * **Nenhum <video> da tela da chamada pode receber faixa remota.** E' o que
+ * separa este produto do avatar de video. Um elemento de video capaz de
+ * receber faixa assinaria video se algum dia um motor caro fosse despachado
+ * para este endereco por engano, e o produto barato passaria a pagar o preco
+ * do caro sem ninguem notar.
+ *
+ * Desde 02/12/2026 existe um <video> aqui: a abertura de particulas que o
+ * cliente pediu. Ele e' decorativo, toca um arquivo nosso e nunca encosta no
+ * SDK. Por isso o teste deixou de ser "nao existe video" e passou a ser "todo
+ * video aponta para arquivo local", que e' a invariante que de fato protege.
+ * A outra metade da protecao esta em `sala.ts`, que descarta faixa que nao
+ * seja de audio.
  *
  * **O circulo de espera obedece a FASE.** Nao existe faixa de video de onde
  * deduzir "ela chegou", e a tela e' reaproveitada entre conversas. Amarrar o
@@ -33,14 +40,28 @@ const acoesDaChamada = {
   aoLiberarAudio: vi.fn(),
 }
 
+// jsdom nao implementa `play()`: sem isto cada teste que entra em
+// `conectando` cospe "Not implemented" no console e esconde erro de verdade.
 beforeEach(() => {
   vi.clearAllMocks()
+  HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve())
+  HTMLMediaElement.prototype.pause = vi.fn()
 })
 
 describe('tela da chamada', () => {
-  it('nao tem elemento de video nenhum', () => {
+  it('nenhum video da tela pode receber faixa remota', () => {
     const tela = telaChamada(acoesDaChamada)
-    expect(tela.el.querySelector('video')).toBeNull()
+    const videos = [...tela.el.querySelectorAll('video')]
+
+    // A abertura e' um video, entao existe um. O que nao pode existir e' um
+    // video vazio esperando faixa: todo um deles tem de ja' estar tocando um
+    // arquivo nosso, mudo e fora do alcance da pessoa.
+    for (const video of videos) {
+      expect(video.getAttribute('src')?.startsWith('/')).toBe(true)
+      expect(video.srcObject).toBeFalsy()
+      expect(video.muted).toBe(true)
+      expect(video.getAttribute('aria-hidden')).toBe('true')
+    }
   })
 
   it('mostra o circulo ate a conversa ficar ativa', () => {

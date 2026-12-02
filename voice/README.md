@@ -111,10 +111,38 @@ npm run build        # check + build de produção
 > produto não faz parte deste trabalho.
 
 Os testes cobrem o que o type check não vê: que o motor pedido é sempre
-`voz`, que a tela da chamada não tem elemento de vídeo nenhum, que o círculo
-de espera obedece à fase, que o rótulo de estado diz a verdade — num produto
-sem imagem ele é a única pista visual —, e que o código de acesso não vaza
-para a barra de endereço.
+`voz`, que nenhum `<video>` da tela da chamada pode receber faixa remota, que
+o círculo de espera obedece à fase, que o rótulo de estado diz a verdade — num
+produto sem imagem ele é a única pista visual —, que o código de acesso não
+vaza para a barra de endereço, e que o rosto da IARA sobrevive a toda falha
+possível da abertura.
+
+## A abertura
+
+O cliente pediu em 01/12/2026 um vídeo de uns três segundos, "exatamente onde
+é o rosto da Iara", e mandou o vídeo que queria: partículas douradas que
+giram, se juntam e viram um rosto.
+
+**O rosto que se forma no vídeo original não é o da IARA.** É outra mulher,
+outro cabelo, outro fundo. Por isso [`public/iara-reveal.mp4`](public/iara-reveal.mp4)
+é o trecho de 2,6s a 5,9s do original, recortado em quadrado e sem áudio:
+termina **antes** de qualquer traço de rosto ficar legível. Quem aparece
+quando as partículas se dissipam é o retrato de verdade, que esteve lá o tempo
+todo por baixo de um véu escuro. Tocar o vídeo inteiro trocaria a identidade
+dela na frente da pessoa.
+
+Onde toca:
+
+| | |
+|---|---|
+| chamada | em toda ligação, enquanto a IARA não entra. Era o pior pedaço da tela: fundo parado e silêncio |
+| entrada e início | uma vez por carregamento da página, para quem chegar primeiro |
+
+A animação é de CSS, e o vídeo só acompanha. Se a rede engasgar, o véu abre no
+prazo de qualquer jeito e o pior caso é um retrato parado, que é exatamente o
+que havia antes. O estado sem classe nenhuma já é o retrato limpo, então
+autoplay barrado, codec recusado e `prefers-reduced-motion` caem nele sozinhos.
+Ver [`src/retratoReveal.ts`](src/retratoReveal.ts).
 
 ## Deploy
 
@@ -128,8 +156,8 @@ python deploy/voz.py --pular-build        # só sobe o dist que já existe
 Irmão de `deploy/web.py`, não substituto: subir um site nunca mexe no outro.
 
 O build é local porque instalar Node no VPS que roda o agente de voz é pedir
-para a produção competir por CPU com um bundler. O que viaja são quatro
-arquivos estáticos.
+para a produção competir por CPU com um bundler. O que viaja é um punhado
+de arquivos estáticos.
 
 ### Para entrar no ar pela primeira vez
 

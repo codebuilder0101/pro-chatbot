@@ -352,6 +352,7 @@ input::placeholder {
 
 .girando {
   position: absolute;
+  transition: opacity 200ms ease;
   bottom: 12%;
   width: 26px;
   height: 26px;
@@ -372,6 +373,134 @@ input::placeholder {
   font-weight: 500;
   color: var(--mist-dim);
   padding-top: 24px;
+}
+
+/* ------------------------------------------- retrato que se forma da luz */
+
+/*
+ * A abertura que o cliente pediu em 01/12/2026, com o video que ele mandou.
+ *
+ * O rosto que se forma no video original NAO e' o da IARA: e' outra mulher,
+ * outro cabelo, outro fundo. Por isso `iara-reveal.mp4` para em 5,9s do
+ * original, ainda so' com particulas, e quem aparece no fim e' o retrato de
+ * verdade. Ver `src/retratoReveal.ts`.
+ *
+ * O video entra em `screen`, que descarta o preto e deixa so' o brilho das
+ * particulas. Por isso o fundo do video foi rebaixado para preto de verdade
+ * na codificacao: fundo cinza em `screen` lavaria o retrato inteiro.
+ *
+ * `isolation: isolate` nao e' enfeite. Sem ele o `screen` procura o fundo
+ * mais atras que achar, e as particulas iriam clarear a pagina em volta do
+ * circulo em vez de so' o retrato.
+ *
+ * O estado sem classe nenhuma e' o retrato limpo: veu invisivel, video fora
+ * do fluxo. Toda falha de rede, de autoplay ou de codec cai nele sozinha.
+ */
+.retrato-reveal {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.reveal-foto {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.reveal-veu {
+  position: absolute;
+  inset: 0;
+  background: #0a0616;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reveal-video {
+  position: absolute;
+  inset: 0;
+  display: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.retrato-reveal.revelando .reveal-veu {
+  animation: reveal-veu 3.3s ease-out both;
+}
+
+.retrato-reveal.revelando .reveal-video {
+  display: block;
+  animation: reveal-particulas 3.3s ease-out both;
+}
+
+/*
+ * O veu segura o escuro enquanto as particulas giram e so' abre quando elas
+ * ja' estao se juntando. Abrir antes entregaria o retrato pronto no meio da
+ * animacao, e a ideia e' que ela se forme.
+ *
+ * Os 8% iniciais existem por um defeito que so' apareceu olhando quadro a
+ * quadro: comecando o veu em 1 o circulo virava um disco preto de uma vez,
+ * um tapa na cara antes de qualquer particula aparecer. Escurecer em um
+ * quarto de segundo custa quase nada e troca o tapa por uma luz que baixa.
+ */
+@keyframes reveal-veu {
+  0% {
+    opacity: 0.25;
+  }
+  8% {
+    opacity: 0.95;
+  }
+  55% {
+    opacity: 0.93;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/*
+ * As particulas entram quase na hora, pelo mesmo motivo: elas sao o unico
+ * conteudo do escuro, e um instante de circulo vazio parece defeito.
+ */
+@keyframes reveal-particulas {
+  0% {
+    opacity: 0.4;
+  }
+  6% {
+    opacity: 1;
+  }
+  74% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Dentro do palco da chamada quem ja' desenha o circulo e' o palco. */
+.palco > .retrato-reveal {
+  position: absolute;
+  inset: 0;
+}
+
+/* O rodopio some durante a abertura: ela sozinha ja' diz que algo acontece. */
+.palco > .retrato-reveal.revelando ~ .girando {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .retrato-reveal.revelando .reveal-veu,
+  .retrato-reveal.revelando .reveal-video {
+    animation: none;
+  }
+  .retrato-reveal.revelando .reveal-video {
+    display: none;
+  }
 }
 
 /* Telas largas: nada ganha em esticar uma chamada de uma pessoa so. */

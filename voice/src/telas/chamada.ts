@@ -6,13 +6,20 @@
  * prender e soltar a faixa sem recriar o elemento, porque recriar o <video>
  * no meio da conversa custa um piscar preto e uma renegociacao.
  *
- * O que sobra e' um retrato parado, um halo que pulsa enquanto ela fala, e um
- * rotulo de estado. Esse rotulo carrega mais peso do que carregava no video:
- * sem boca se mexendo, ele e' a unica confirmacao visual de que alguem esta
- * do outro lado.
+ * O que sobra e' um retrato, um halo que pulsa enquanto ela fala, e um rotulo
+ * de estado. Esse rotulo carrega mais peso do que carregava no video: sem
+ * boca se mexendo, ele e' a unica confirmacao visual de que alguem esta do
+ * outro lado.
+ *
+ * A espera ate a IARA entrar era o pior pedaco desta tela: fundo parado,
+ * silencio, e um rodopio de 26px como unico sinal de vida. Era tao ruim que
+ * precisou de uma pilula de "esta demorando mais que o normal" para nao
+ * parecer travada. Agora essa espera e' a abertura: as particulas se juntam e
+ * o rosto dela se forma. Ver `src/retratoReveal.ts`.
  */
 
 import type { Estado } from '../estado'
+import { retratoReveal } from '../retratoReveal'
 import { cronometro, h, mostrar, texto, type Tela } from '../ui'
 
 const ICONE_MIC =
@@ -62,11 +69,13 @@ export function telaChamada(acoes: {
     pilula,
   )
 
-  const retrato = h('img', { src: '/iara-avatar.webp', alt: '' })
+  const retrato = retratoReveal()
   const girando = h('div', { class: 'girando' })
 
   const halo = h('div', { class: 'halo' })
-  const palco = h('div', { class: 'palco' }, halo, retrato, girando)
+  // A ordem importa: o rodopio vem depois do retrato porque o CSS o apaga
+  // durante a abertura com um seletor de irmao seguinte.
+  const palco = h('div', { class: 'palco' }, halo, retrato.el, girando)
 
   const rotulo = h('p', { class: 'estado', role: 'status' }, 'Conectando')
 
@@ -102,9 +111,19 @@ export function telaChamada(acoes: {
     h('div', { class: 'controles' }, botaoMic, botaoFim),
   )
 
+  // A tela da chamada fica em cache e e' reusada em toda ligacao, entao
+  // "montou" nao serve de gatilho. O gatilho e' a entrada em `conectando`,
+  // que e' por onde toda ligacao comeca. `reconectando` de proposito nao
+  // dispara: refazer a abertura no meio de uma conversa sugeriria que a
+  // ligacao recomecou do zero, que e' justamente o que nao aconteceu.
+  let faseAnterior: Estado['fase'] | null = null
+
   return {
     el,
     atualizar(estado: Estado) {
+      if (estado.fase === 'conectando' && faseAnterior !== 'conectando') retrato.revelar()
+      faseAnterior = estado.fase
+
       texto(tempo, cronometro(estado.segundos))
 
       if (estado.aviso) {

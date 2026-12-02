@@ -10,6 +10,7 @@
  */
 
 import type { Estado } from '../estado'
+import { reivindicarAbertura, retratoReveal } from '../retratoReveal'
 import { h, mostrar, texto, type Tela } from '../ui'
 
 export function telaInicio(acoes: {
@@ -30,13 +31,15 @@ export function telaInicio(acoes: {
 
   const quemEstaFalando = h('p', { class: 'rodape-nota' })
 
+  const retrato = retratoReveal({ classe: 'retrato', lado: 148 })
+
   const el = h(
     'section',
     { class: 'tela' },
     h(
       'div',
       { class: 'coluna' },
-      h('img', { class: 'retrato', src: '/iara-avatar.webp', alt: '', width: '148', height: '148' }),
+      retrato.el,
       h('div', { class: 'logo-cartao' }, h('img', { src: '/iara-logo.png', alt: 'IARA' })),
       h('p', { class: 'tagline' }, 'Sua assistente por voz'),
       botao,
@@ -51,9 +54,19 @@ export function telaInicio(acoes: {
     ),
   )
 
+  let primeiraPintura = true
+
   return {
     el,
     atualizar(estado: Estado) {
+      // Quem recarregou a pagina com o telefone ja' guardado cai direto aqui
+      // sem passar pela tela de entrada, entao a abertura e' desta tela. Quem
+      // veio da entrada ja' a viu la', e `reivindicarAbertura` devolve falso.
+      if (primeiraPintura) {
+        primeiraPintura = false
+        if (reivindicarAbertura()) retrato.revelar()
+      }
+
       botao.disabled = estado.carregando
       if (estado.erro) {
         texto(erro, estado.erro)

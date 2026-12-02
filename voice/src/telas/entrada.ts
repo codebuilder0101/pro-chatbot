@@ -13,6 +13,7 @@
 
 import type { Identidade } from '../sessao'
 import { formatarTelefone, soDigitos, telefoneValido } from '../sessao'
+import { reivindicarAbertura, retratoReveal } from '../retratoReveal'
 import { h, mostrar, texto, type Tela } from '../ui'
 import type { Estado } from '../estado'
 
@@ -108,13 +109,15 @@ export function telaEntrada(
     })
   })
 
+  const retrato = retratoReveal({ classe: 'retrato', lado: 148 })
+
   const el = h(
     'section',
     { class: 'tela' },
     h(
       'div',
       { class: 'coluna' },
-      h('img', { class: 'retrato', src: '/iara-avatar.webp', alt: '', width: '148', height: '148' }),
+      retrato.el,
       h('h1', {}, 'Oi, eu sou a IARA'),
       h('p', { class: 'dica' }, 'Me diga o seu telefone para eu saber com quem estou falando.'),
       formulario,
@@ -126,9 +129,21 @@ export function telaEntrada(
     ),
   )
 
+  // A abertura toca uma vez por carregamento da pagina, e esta tela e'
+  // reconstruida a cada visita: quem clicou em "Trocar telefone" cai aqui de
+  // novo, e repetir a animacao atrasaria quem so' quer corrigir o numero.
+  let primeiraPintura = true
+
   return {
     el,
     atualizar(estado: Estado) {
+      // So' depois de o elemento estar no documento: antes disso o navegador
+      // nao toca video nenhum.
+      if (primeiraPintura) {
+        primeiraPintura = false
+        if (reivindicarAbertura()) retrato.revelar()
+      }
+
       botao.disabled = estado.carregando
     },
   }
