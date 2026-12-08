@@ -243,9 +243,12 @@ describe('tela inicial', () => {
 })
 
 describe('tela de entrada', () => {
-  function montar(inicial = { telefone: '', nome: '', codigo: '' }) {
+  function montar(
+    inicial = { telefone: '', nome: '', codigo: '' },
+    opcoes: { codigoRecusado?: boolean; erro?: string | null } = {},
+  ) {
     const aoEntrar = vi.fn()
-    const tela = telaEntrada(inicial, aoEntrar)
+    const tela = telaEntrada(inicial, aoEntrar, opcoes)
     const campo = (id: string) => tela.el.querySelector<HTMLInputElement>(`#${id}`)!
     const enviar = () =>
       tela.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -299,6 +302,87 @@ describe('tela de entrada', () => {
     telefone.value = '66996732359'
     telefone.dispatchEvent(new Event('input'))
     expect(telefone.value).toBe('(66) 99673-2359')
+  })
+})
+
+/**
+ * O laco de dezembro de 2026, que custou cinco dias de acesso do cliente.
+ *
+ * Ele digitou o codigo errado uma vez no celular. O codigo foi guardado na
+ * guia antes de o servidor ver se prestava, e a partir dai a tela de entrada
+ * escondeu o campo, porque codigo guardado quer dizer "veio no link da
+ * empresa". A tela de falha so' tem "Tentar de novo", que reenviava o mesmo
+ * codigo. Oito tentativas em cinco dias, todas identicas no log.
+ *
+ * O que estes casos protegem nao e' uma mensagem: e' existir saida.
+ */
+describe('tela de entrada depois de o servidor recusar o codigo', () => {
+  function montarRecusada(codigo = 'M2G7X7DI') {
+    const aoEntrar = vi.fn()
+    const tela = telaEntrada({ telefone: '66996732359', nome: 'Leandro', codigo }, aoEntrar, {
+      codigoRecusado: true,
+      erro: 'Codigo de acesso invalido ou sem saldo. Referencia 3BTJYA.',
+    })
+    const campo = (id: string) => tela.el.querySelector<HTMLInputElement>(`#${id}`)!
+    const enviar = () =>
+      tela.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    return { tela, aoEntrar, campo, enviar }
+  }
+
+  it('traz o campo do codigo de volta, mesmo havendo codigo guardado', () => {
+    // Esta e' a asercao que fecha o laco. Com o campo escondido nao existe
+    // nenhum caminho na interface para trocar o codigo: "Trocar telefone"
+    // preserva o codigo de proposito.
+    const { tela } = montarRecusada()
+    expect(tela.el.querySelector<HTMLElement>('label[for="codigo"]')!.hidden).toBe(false)
+  })
+
+  it('mostra o codigo recusado, que e como a pessoa acha a letra errada', () => {
+    const { campo } = montarRecusada('M2G7X7DI')
+    expect(campo('codigo').value).toBe('M2G7X7DI')
+  })
+
+  it('repete a recusa do servidor, com a referencia do log', () => {
+    const { tela } = montarRecusada()
+    const erro = tela.el.querySelector<HTMLElement>('.erro')!
+    expect(erro.hidden).toBe(false)
+    expect(erro.textContent).toMatch(/3BTJYA/)
+  })
+
+  it('nao perde o telefone que ja estava certo', () => {
+    // A recusa e' do codigo. Fazer a pessoa redigitar o telefone no celular
+    // seria cobrar dela por um erro que nao foi dela.
+    const { campo } = montarRecusada()
+    expect(campo('telefone').value).toBe('(66) 99673-2359')
+    expect(campo('nome').value).toBe('Leandro')
+  })
+
+  it('apaga a recusa assim que a pessoa mexe no codigo', () => {
+    const { tela, campo } = montarRecusada()
+    campo('codigo').value = 'M2G7X7DY'
+    campo('codigo').dispatchEvent(new Event('input'))
+    expect(tela.el.querySelector<HTMLElement>('.erro')!.hidden).toBe(true)
+  })
+
+  it('envia o codigo corrigido, e nao o que estava guardado', () => {
+    const { aoEntrar, campo, enviar } = montarRecusada('M2G7X7DI')
+    campo('codigo').value = 'M2G7X7DY'
+    enviar()
+
+    expect(aoEntrar).toHaveBeenCalledWith({
+      telefone: '66996732359',
+      nome: 'Leandro',
+      codigo: 'M2G7X7DY',
+    })
+  })
+
+  it('reabre o campo se a pessoa apagar o codigo e tentar enviar vazio', () => {
+    const { tela, aoEntrar, campo, enviar } = montarRecusada()
+    campo('codigo').value = ''
+    enviar()
+
+    expect(aoEntrar).not.toHaveBeenCalled()
+    expect(tela.el.querySelector<HTMLElement>('label[for="codigo"]')!.hidden).toBe(false)
   })
 })
 

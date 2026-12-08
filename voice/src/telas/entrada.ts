@@ -6,9 +6,11 @@
  * se esta autorizado e decide plano pago ou gratuito. Nome e' opcional, so'
  * para a IARA chamar a pessoa pelo nome.
  *
- * O campo do codigo da empresa aparece somente quando ele nao veio no link.
- * Ver `src/sessao.ts`, inclusive para por que o codigo guardado no endereco
- * do avatar de video nao vale aqui.
+ * O campo do codigo da empresa aparece somente quando ele nao veio no link,
+ * **ou quando o servidor acabou de recusar o que a guia tinha guardado**.
+ * Essa segunda parte e' o conserto de dezembro de 2026: sem ela, um codigo
+ * errado guardado na guia escondia o campo para sempre e nao havia como se
+ * corrigir. Ver `esquecerCodigo` em `src/sessao.ts`.
  */
 
 import type { Identidade } from '../sessao'
@@ -17,9 +19,17 @@ import { reivindicarAbertura, retratoReveal } from '../retratoReveal'
 import { h, mostrar, texto, type Tela } from '../ui'
 import type { Estado } from '../estado'
 
+export interface OpcoesEntrada {
+  /** O servidor recusou este codigo: abrir o campo para a pessoa corrigir. */
+  codigoRecusado?: boolean
+  /** Mensagem que ja' chega com a tela, ex.: a recusa do servidor. */
+  erro?: string | null
+}
+
 export function telaEntrada(
   inicial: Identidade,
   aoEntrar: (identidade: Identidade) => void,
+  opcoes: OpcoesEntrada = {},
 ): Tela<Estado> {
   const telefone = h('input', {
     id: 'telefone',
@@ -52,6 +62,8 @@ export function telaEntrada(
   codigo.value = inicial.codigo
 
   // Quem chegou pelo link da empresa nao ve este campo: o codigo ja' veio.
+  // Mas se o servidor recusou esse codigo, o campo tem de voltar, com o valor
+  // recusado dentro: e' olhando para ele que a pessoa acha a letra errada.
   const campoCodigo = h(
     'label',
     { for: 'codigo' },
@@ -59,10 +71,12 @@ export function telaEntrada(
     codigo,
     h('span', { class: 'dica' }, 'Quem contratou a IARA passou este codigo para a sua equipe.'),
   )
-  mostrar(campoCodigo, !inicial.codigo)
+  const pedirCodigo = !inicial.codigo || Boolean(opcoes.codigoRecusado)
+  mostrar(campoCodigo, pedirCodigo)
 
   const erro = h('p', { class: 'erro', role: 'alert' })
-  mostrar(erro, false)
+  if (opcoes.erro) texto(erro, opcoes.erro)
+  mostrar(erro, Boolean(opcoes.erro))
 
   const botao = h('button', { class: 'botao', type: 'submit' }, 'Continuar')
 
@@ -73,6 +87,11 @@ export function telaEntrada(
     telefone.setSelectionRange(telefone.value.length, telefone.value.length)
     mostrar(erro, false)
   })
+
+  // Some com a recusa assim que a pessoa mexe no codigo: deixar a mensagem
+  // antiga na tela enquanto ela digita a correcao parece que o novo valor ja'
+  // foi recusado tambem.
+  codigo.addEventListener('input', () => mostrar(erro, false))
 
   const formulario = h(
     'form',
@@ -94,9 +113,13 @@ export function telaEntrada(
       return
     }
 
-    if (!codigo.value.trim() && !inicial.codigo) {
+    // Quando o campo esta' escondido e' porque o codigo veio do link, e o
+    // campo ja' nasceu com ele dentro. Entao este unico teste cobre os dois
+    // casos sem precisar saber qual deles e'.
+    if (!codigo.value.trim()) {
       texto(erro, 'Digite o codigo da sua empresa.')
       mostrar(erro, true)
+      mostrar(campoCodigo, true)
       codigo.focus()
       return
     }
@@ -105,7 +128,7 @@ export function telaEntrada(
     aoEntrar({
       telefone: soDigitos(telefone.value),
       nome: nome.value.trim(),
-      codigo: (codigo.value || inicial.codigo).trim(),
+      codigo: codigo.value.trim(),
     })
   })
 
@@ -142,6 +165,14 @@ export function telaEntrada(
       if (primeiraPintura) {
         primeiraPintura = false
         if (reivindicarAbertura()) retrato.revelar()
+
+        // Quem voltou por recusa de codigo veio para corrigir uma coisa so'.
+        // Deixar o cursor nela, ja' selecionada, poupa a pessoa de cacar o
+        // campo e de apagar caractere por caractere num teclado de celular.
+        if (opcoes.codigoRecusado) {
+          codigo.focus()
+          codigo.select()
+        }
       }
 
       botao.disabled = estado.carregando

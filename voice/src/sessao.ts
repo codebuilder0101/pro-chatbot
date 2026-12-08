@@ -89,7 +89,28 @@ export function esquecerIdentidade(): void {
   gravar(CHAVE_TELEFONE, '')
   gravar(CHAVE_NOME, '')
   // O codigo da empresa fica: ele nao e' da pessoa, e sem ele o proximo
-  // visitante do mesmo computador nao conseguiria entrar.
+  // visitante do mesmo computador nao conseguiria entrar. Quando o codigo
+  // guardado e' que esta' errado, quem apaga e' `esquecerCodigo`.
+}
+
+/**
+ * Apaga so' o codigo da empresa, e mantem telefone e nome.
+ *
+ * **Existe por causa de uma armadilha que prendeu o cliente por cinco dias.**
+ * O codigo digitado a mao era guardado na guia antes de o servidor dizer se
+ * ele presta. Dai em diante a tela de entrada escondia o campo, porque codigo
+ * guardado significa "veio no link da empresa, nao precisa digitar", e
+ * "Trocar telefone" preserva o codigo de proposito. Resultado: quem errou uma
+ * letra nao tinha mais onde corrigir. A tela de falha so' oferece "Tentar de
+ * novo", que reenviava o mesmo codigo recusado, para sempre.
+ *
+ * Entao a regra e': codigo que o servidor recusou sai da guia na hora. O
+ * codigo continua sendo guardado antes da resposta, porque e' isso que deixa
+ * recarregar a pagina no meio do uso sem digitar tudo de novo; o que mudou e'
+ * que agora ele nao sobrevive a uma recusa.
+ */
+export function esquecerCodigo(): void {
+  gravar(CHAVE_CODIGO, '')
 }
 
 // ============================================================

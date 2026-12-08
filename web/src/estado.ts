@@ -59,6 +59,14 @@ export interface Estado {
   codigo: string
   /** Ja pedimos o microfone e a pessoa negou. */
   micNegado: boolean
+  /**
+   * O servidor recusou o codigo da empresa.
+   *
+   * E o que manda a tela de entrada mostrar de novo o campo do codigo, que
+   * fica escondido quando a guia ja tem um. Ver `esquecerCodigo` em
+   * `src/sessao.ts`.
+   */
+  codigoRecusado: boolean
   /** Verdadeiro enquanto um pedido ao servidor esta no ar. */
   carregando: boolean
 }
@@ -77,6 +85,7 @@ export const ESTADO_INICIAL: Estado = {
   nome: '',
   codigo: '',
   micNegado: false,
+  codigoRecusado: false,
   carregando: false,
 }
 

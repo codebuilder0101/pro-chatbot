@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  esquecerCodigo,
   esquecerIdentidade,
   formatarTelefone,
   guardarIdentidade,
@@ -94,5 +95,42 @@ describe('de onde vem a identidade', () => {
     esquecerIdentidade()
 
     expect(identidadeInicial()).toEqual({ telefone: '', nome: '', codigo: 'ABCD2345' })
+  })
+})
+
+/**
+ * O conserto do laco de dezembro de 2026.
+ *
+ * `esquecerIdentidade` preserva o codigo de proposito, para o proximo
+ * visitante do mesmo computador da empresa. Mas quando e' o CODIGO que esta'
+ * errado, essa mesma gentileza vira prisao: a tela de entrada esconde o campo
+ * quando a guia tem codigo, entao o valor errado fica reenviando para sempre.
+ */
+describe('esquecer so o codigo', () => {
+  it('apaga o codigo e preserva telefone e nome', () => {
+    guardarIdentidade({ telefone: '66996732359', nome: 'Leandro', codigo: 'M2G7X7DI' })
+
+    esquecerCodigo()
+
+    const depois = identidadeInicial()
+    expect(depois.codigo).toBe('')
+    expect(depois.telefone).toBe('66996732359')
+    expect(depois.nome).toBe('Leandro')
+  })
+
+  it('deixa a tela de entrada pedir o codigo de novo', () => {
+    // E' a consequencia que importa: sem codigo guardado, o campo volta.
+    guardarIdentidade({ telefone: '66996732359', nome: '', codigo: 'M2G7X7DI' })
+    esquecerCodigo()
+    expect(identidadeInicial().codigo).toBeFalsy()
+  })
+
+  it('nao atrapalha quem recebe um link novo da empresa', () => {
+    guardarIdentidade({ telefone: '66996732359', nome: '', codigo: 'M2G7X7DI' })
+    esquecerCodigo()
+
+    irPara('?codigo=M2G7X7DY')
+
+    expect(identidadeInicial().codigo).toBe('M2G7X7DY')
   })
 })

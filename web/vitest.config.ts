@@ -13,5 +13,12 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.ts'],
+
+    // `vmThreads`, e nao o padrao `forks`. Mesma razao do aplicativo de voz,
+    // documentada por extenso em `voice/vitest.config.ts`: nesta maquina os
+    // pools `forks` e `threads` sobem o worker mas nao entregam o estado
+    // global do vitest, e todo teste quebra num `Cannot read properties of
+    // undefined (reading 'config')` que parece defeito do teste e nao e'.
+    pool: 'vmThreads',
   },
 })

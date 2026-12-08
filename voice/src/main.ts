@@ -123,8 +123,13 @@ function iniciar(): void {
               codigo: nova.codigo,
               fase: 'inicio',
               erro: null,
+              codigoRecusado: false,
             })
           },
+          // A recusa do servidor viaja junto com a tela, e nao pelo
+          // `atualizar`: `atualizar` roda a cada mudanca de estado e
+          // reacenderia um erro velho depois de a pessoa ja' ter corrigido.
+          { codigoRecusado: loja.atual.codigoRecusado, erro: loja.atual.erro },
         )
 
       case 'inicio':

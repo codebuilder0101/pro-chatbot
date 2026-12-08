@@ -48,6 +48,7 @@ import { pedirSessao, ErroDeServidor, type Credenciais } from './api'
 import { prenderAudio, soltarAudio, type AudioPreso, type FaixaTocavel } from './audioRemoto'
 import { ESPERA_RECONEXAO } from './config'
 import { estadoDoAgente, type Loja, type MotivoFim } from './estado'
+import { esquecerCodigo } from './sessao'
 
 const ATRIBUTO_ESTADO_AGENTE = 'lk.agent.state'
 
@@ -132,6 +133,20 @@ export class Sala {
       this.soltarMicrofone()
       const mensagem =
         erro instanceof ErroDeServidor ? erro.message : 'Nao consegui falar com o servidor.'
+
+      // 403 e' sempre recusa do codigo da empresa: o token server nao devolve
+      // esse status por mais nada nenhum. E recusa de codigo nao pode cair na
+      // tela de falha, porque la' o unico botao e' "Tentar de novo", que
+      // reenvia exatamente o codigo que acabou de ser recusado. O cliente
+      // ficou cinco dias nesse laco em dezembro de 2026. Entao: apagar o
+      // codigo da guia e devolver a pessoa para a entrada, com o campo aberto
+      // e o codigo recusado a' vista para ela comparar com o que recebeu.
+      if (erro instanceof ErroDeServidor && erro.status === 403) {
+        esquecerCodigo()
+        this.loja.altera({ fase: 'entrada', erro: mensagem, codigoRecusado: true })
+        return
+      }
+
       this.loja.altera({ fase: 'falhou', erro: mensagem })
       return
     }
