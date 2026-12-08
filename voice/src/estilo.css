@@ -345,6 +345,12 @@ input::placeholder {
   .palco--falando .halo {
     animation: none;
   }
+
+  /* So' a pulsacao para. O claro fica, porque ele diz de quem e' a vez. */
+  .palco--falando .retrato-reveal::after {
+    animation: none;
+    opacity: 0.85;
+  }
   .girando {
     animation-duration: 0s;
   }
@@ -408,6 +414,66 @@ input::placeholder {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: filter 180ms ease;
+}
+
+/*
+ * O tom claro enquanto ela fala.
+ *
+ * **Por que o halo nao bastava.** O halo existe desde o avatar de video e la'
+ * funciona, porque la' a boca dela se mexe e o halo e' so' reforco. Aqui ele
+ * nunca apareceu: `.halo` e' o primeiro filho do palco, entao o retrato, que
+ * e' opaco e cobre o circulo inteiro, fica por cima dele, e o que sobraria
+ * nas bordas o `overflow: hidden` do palco corta. Na pratica a tela de voz
+ * nao tinha sinal nenhum de quem esta' com a vez, e o cliente sentiu falta em
+ * 07/12/2026: "quando ela falava a imagem ficava num tom de branco, eu achei
+ * otimo, diferenciava".
+ *
+ * Entao o sinal vai no proprio retrato, que e' o unico pixel que a pessoa
+ * olha. **Nao e' enfeite: e' a unica coisa na tela que diz de quem e' a vez.**
+ * Por isso `prefers-reduced-motion` tira a pulsacao e nunca o clareamento.
+ */
+.palco--falando .reveal-foto {
+  filter: brightness(1.38) saturate(0.88) contrast(0.96);
+}
+
+/*
+ * A borda do palco acende junto. Num celular, a 50 cm do rosto, a diferenca
+ * de brilho sozinha e' facil de perder; um anel aceso le-se de relance, que
+ * e' o uso real: a pessoa olha de lado enquanto fala.
+ */
+.palco--falando {
+  border-color: rgb(236 228 255 / 85%);
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 18%), 0 0 28px rgb(214 198 255 / 45%);
+}
+
+.palco {
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.palco--falando .retrato-reveal::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgb(255 255 255 / 42%) 0%,
+    rgb(255 255 255 / 20%) 55%,
+    rgb(255 255 255 / 6%) 80%
+  );
+  pointer-events: none;
+  animation: clareia 900ms ease-in-out infinite alternate;
+}
+
+@keyframes clareia {
+  from {
+    opacity: 0.62;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .reveal-veu {
