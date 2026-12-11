@@ -127,6 +127,18 @@ class N8nBrain:
             # telefone a cada mensagem para decidir o plano.
             "telefone": self._telefone,
             "user_name": self._nome,
+            # O fluxo "IARA App - Voz" tem dois caminhos. Quem manda o campo
+            # `evento` entra no protocolo novo (login/inicio/fala/fim). Quem
+            # nao manda, como nos, cai no modo de demonstracao antigo, que no
+            # no "Cronometro - calcular" faz:
+            #
+            #     dur_seg = Math.max(1, Number(body.duracao_min) || 5) * 60
+            #
+            # Sem este campo o `|| 5` vale, e a conversa e' encerrada aos cinco
+            # minutos por mais saldo que a empresa tenha - foi o corte que o
+            # cliente sentiu em 07/12/2026 e atribuiu a' internet dele.
+            # Mandando o nosso proprio teto, os dois lados passam a concordar.
+            "duracao_min": settings.session_max_minutes,
             "turn": self._turn,
             "locale": settings.stt_language,
             "text": text,
