@@ -11,6 +11,7 @@
  */
 
 import type { Identidade } from '../sessao'
+import { reivindicarAbertura, retratoReveal } from '../retratoReveal'
 import { formatarTelefone, soDigitos, telefoneValido } from '../sessao'
 import { h, mostrar, texto, type Tela } from '../ui'
 import type { Estado } from '../estado'
@@ -128,13 +129,15 @@ export function telaEntrada(
     })
   })
 
+  const retrato = retratoReveal({ classe: 'retrato', lado: 148 })
+
   const el = h(
     'section',
     { class: 'tela' },
     h(
       'div',
       { class: 'coluna' },
-      h('img', { class: 'retrato', src: '/iara-avatar.webp', alt: '', width: '148', height: '148' }),
+      retrato.el,
       h('h1', {}, 'Oi, eu sou a IARA'),
       h(
         'p',
@@ -161,6 +164,10 @@ export function telaEntrada(
     atualizar(estado: Estado) {
       if (primeiraPintura) {
         primeiraPintura = false
+        // Quem chega sem telefone guardado ve a abertura aqui; quem recarregou
+        // ja' a viu na tela inicial. Uma so' por carregamento: repeti-la a cada
+        // troca de tela cansa e atrapalha quem so' veio corrigir o numero.
+        if (reivindicarAbertura()) retrato.revelar()
         if (opcoes.codigoRecusado) {
           codigo.focus()
           codigo.select()

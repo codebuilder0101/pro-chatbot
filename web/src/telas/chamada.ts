@@ -8,6 +8,7 @@
  */
 
 import type { Estado } from '../estado'
+import { retratoReveal } from '../retratoReveal'
 import { cronometro, h, mostrar, texto, type Tela } from '../ui'
 
 const ICONE_MIC =
@@ -68,12 +69,15 @@ export function telaChamada(acoes: {
   mostrar(video, false)
 
   // Enquanto o motor de avatar nao publica video, mostramos a foto em vez de
-  // um circulo vazio. E imagem parada: o rosto que fala vem da faixa.
-  const retrato = h('img', { src: '/iara-avatar.webp', alt: '' })
+  // um circulo vazio. O rosto que fala vem da faixa; aqui a foto so' se forma
+  // a partir das particulas enquanto a pessoa espera.
+  const retrato = retratoReveal()
   const girando = h('div', { class: 'girando' })
 
   const halo = h('div', { class: 'halo' })
-  const palco = h('div', { class: 'palco' }, halo, video, retrato, girando)
+  // A ordem importa: o rodopio vem depois do retrato porque o CSS o apaga
+  // durante a abertura com um seletor de irmao seguinte.
+  const palco = h('div', { class: 'palco' }, halo, video, retrato.el, girando)
 
   const rotulo = h('p', { class: 'estado', role: 'status' }, 'Conectando')
 
@@ -111,9 +115,20 @@ export function telaChamada(acoes: {
 
   let faixaPresa: unknown = null
 
+  // A espera ate o avatar entrar e' o pior pedaco desta tela, e aqui ela e'
+  // mais longa que na voz: o HeyGen leva perto de dez segundos para publicar
+  // a faixa. O gatilho e' a entrada em `conectando`, que e' por onde toda
+  // ligacao comeca. `reconectando` de proposito nao dispara: refazer a
+  // abertura no meio de uma conversa sugeriria que a ligacao recomecou do
+  // zero, que e' justamente o que nao aconteceu.
+  let faseAnterior: Estado['fase'] | null = null
+
   return {
     el,
     atualizar(estado: Estado) {
+      if (estado.fase === 'conectando' && faseAnterior !== 'conectando') retrato.revelar()
+      faseAnterior = estado.fase
+
       texto(tempo, cronometro(estado.segundos))
 
       if (estado.aviso) {
@@ -128,13 +143,13 @@ export function telaChamada(acoes: {
         estado.faixaAvatar.attach(video)
         faixaPresa = estado.faixaAvatar
         mostrar(video, true)
-        mostrar(retrato, false)
+        mostrar(retrato.el, false)
         mostrar(girando, false)
       } else if (!estado.faixaAvatar && faixaPresa) {
         ;(faixaPresa as { detach: (el: HTMLMediaElement) => void }).detach(video)
         faixaPresa = null
         mostrar(video, false)
-        mostrar(retrato, true)
+        mostrar(retrato.el, true)
         mostrar(girando, true)
       }
 

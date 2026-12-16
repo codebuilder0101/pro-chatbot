@@ -7,6 +7,7 @@
 
 import { MOTOR_AVATAR } from '../config'
 import type { Estado } from '../estado'
+import { reivindicarAbertura, retratoReveal } from '../retratoReveal'
 import { h, mostrar, texto, type Tela } from '../ui'
 
 export function telaInicio(acoes: {
@@ -28,6 +29,8 @@ export function telaInicio(acoes: {
 
   const quemEstaFalando = h('p', { class: 'rodape-nota' })
 
+  const retrato = retratoReveal({ classe: 'retrato', lado: 148 })
+
   // Diz qual motor esta em uso, igual ao app. Sem isto, comparando os dois,
   // nao da para saber qual versao esta aberta.
   const motor = h(
@@ -47,7 +50,7 @@ export function telaInicio(acoes: {
     h(
       'div',
       { class: 'coluna' },
-      h('img', { class: 'retrato', src: '/iara-avatar.webp', alt: '', width: '148', height: '148' }),
+      retrato.el,
       h(
         'div',
         { class: 'logo-cartao' },
@@ -67,9 +70,19 @@ export function telaInicio(acoes: {
     ),
   )
 
+  // Quem recarregou a pagina com o telefone ja' guardado cai direto aqui sem
+  // passar pela tela de entrada, entao a abertura e' desta tela. Quem veio da
+  // entrada ja' a viu la', e `reivindicarAbertura` devolve falso.
+  let primeiraPintura = true
+
   return {
     el,
     atualizar(estado: Estado) {
+      if (primeiraPintura) {
+        primeiraPintura = false
+        if (reivindicarAbertura()) retrato.revelar()
+      }
+
       botao.disabled = estado.carregando
       if (estado.erro) {
         texto(erro, estado.erro)
