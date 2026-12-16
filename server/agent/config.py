@@ -107,10 +107,42 @@ class Settings:
     stt_language: str = field(default_factory=lambda: _s("STT_LANGUAGE", "pt-BR"))
 
     # TTS
+    #: Qual motor de voz usar: `elevenlabs` ou `heygen`.
+    #:
+    #: O cliente ouviu as duas lado a lado em 14/12/2026 e escolheu a HeyGen
+    #: pelo timbre. A ElevenLabs continua aqui, e nao como legado: ela e' cerca
+    #: de 200 ms mais rapida por resposta, medido nos dois endpoints de
+    #: streaming. Trocar de volta e' so' mudar esta linha e reiniciar.
+    tts_engine: str = field(default_factory=lambda: _s("TTS_ENGINE", "elevenlabs").lower())
+
     elevenlabs_voice_id: str = field(default_factory=lambda: _s("ELEVENLABS_VOICE_ID"))
     elevenlabs_model: str = field(
         default_factory=lambda: _s("ELEVENLABS_MODEL", "eleven_turbo_v2_5")
     )
+
+    #: A chave da conta HeyGen do cliente. `HEYGENKEY` e' o nome que ele usou
+    #: ao criar a chave; `HEYGEN_API_KEY` e' a do avatar de video, da mesma
+    #: conta, e serve de reserva para quem so' tiver aquela configurada.
+    heygen_tts_api_key: str = field(
+        default_factory=lambda: _s("HEYGEN_TTS_API_KEY")
+        or _s("HEYGENKEY")
+        or _s("HEYGEN_API_KEY")
+    )
+    #: `IARA_VOZ_HEYGEN_NOVA_2_28_08_2026_B`, a unica das vozes privadas da
+    #: conta que responde pela API de sintese. As outras devolvem
+    #: "Voice not found".
+    heygen_tts_voice_id: str = field(
+        default_factory=lambda: _s(
+            "HEYGEN_TTS_VOICE_ID", "86c082431a2446bf9c3fd88e8b5d26a2"
+        )
+    )
+    #: Turbo e' mais barato e mais rapido, e so' aceita voz clonada por amostra
+    #: curta. A da IARA e' uma dessas. Se a voz for trocada por uma clonagem
+    #: profissional, trocar para `heygen-voice-1`.
+    heygen_tts_model: str = field(
+        default_factory=lambda: _s("HEYGEN_TTS_MODEL", "heygen-voice-1-turbo")
+    )
+
     tts_language: str = field(default_factory=lambda: _s("TTS_LANGUAGE", "pt"))
 
     # Termos que o Deepgram deve reconhecer com grafia certa. Sem isto ele

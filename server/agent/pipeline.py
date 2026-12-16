@@ -29,10 +29,12 @@ from livekit.agents import (
     TurnHandlingOptions,
     llm,
 )
+from livekit.agents import tts
 from livekit.plugins import deepgram, elevenlabs, silero
 
 from .config import settings
 from .n8n import BrainError, BrainReply, N8nBrain
+from .tts_heygen import HeyGenTTS
 
 # Importar aqui registra o plugin do detector de turno no SDK, e e isso que
 # faz o `python -m agent.agent download-files` baixar o modelo na instalacao.
@@ -253,7 +255,32 @@ def build_stt() -> deepgram.STT:
     return deepgram.STT(**kwargs)
 
 
-def build_tts() -> elevenlabs.TTS:
+def build_tts() -> tts.TTS:
+    """A voz da IARA, conforme `TTS_ENGINE`.
+
+    O cliente escolheu a HeyGen pelo timbre em 14/12/2026. A ElevenLabs fica
+    como alternativa viva, nao como codigo morto: ela e' cerca de 200 ms mais
+    rapida por resposta, e se a espera do n8n um dia cair esses 200 ms passam
+    a ser uma fatia grande do total. Trocar e' uma linha no `.env`.
+    """
+    motor = settings.tts_engine
+
+    if motor == "heygen":
+        settings.require("heygen_tts_api_key", "heygen_tts_voice_id")
+        return HeyGenTTS(
+            api_key=settings.heygen_tts_api_key,
+            voice_id=settings.heygen_tts_voice_id,
+            model=settings.heygen_tts_model,
+            language=settings.tts_language,
+        )
+
+    if motor and motor != "elevenlabs":
+        # Nao cair no padrao em silencio: quem errou o nome do motor quer a
+        # voz que pediu, e descobrir pelo timbre custa uma sessao inteira.
+        raise ValueError(
+            f"TTS_ENGINE={motor!r} nao existe. Use 'elevenlabs' ou 'heygen'."
+        )
+
     settings.require("elevenlabs_voice_id")
     return elevenlabs.TTS(
         voice_id=settings.elevenlabs_voice_id,
@@ -322,9 +349,17 @@ def build_session() -> AgentSession:
     )
 
     logger.info(
-        "pipeline montado stt=deepgram/%s cerebro=n8n tts=elevenlabs/%s voz=%s",
+        # O motor sai do proprio ajuste, e nao fixo no texto: foi esta linha
+        # que provou qual voz estava no ar quando o cliente perguntou, e ela
+        # so' serve para isso se nao mentir.
+        "pipeline montado stt=deepgram/%s cerebro=n8n tts=%s/%s voz=%s",
         settings.deepgram_model,
-        settings.elevenlabs_model,
-        settings.elevenlabs_voice_id,
+        settings.tts_engine,
+        settings.heygen_tts_model
+        if settings.tts_engine == "heygen"
+        else settings.elevenlabs_model,
+        settings.heygen_tts_voice_id
+        if settings.tts_engine == "heygen"
+        else settings.elevenlabs_voice_id,
     )
     return session
